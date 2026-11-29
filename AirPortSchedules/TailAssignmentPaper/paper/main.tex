@@ -79,12 +79,18 @@ the basic model and formulate explicit pairwise non-overlap constraints to
 exclude physically impossible assignments. For maintenance, we distinguish
 the interval condition imposed by Constraint~(13) from the opening-state
 flight-hour limit required in a finite planning horizon. We describe the
-type-A formulation and evaluate its implementations on generated instances,
-reporting solver status and independent schedule-validation outcomes. The
-generated instances are synthetic and are not derived from the real airline
-data set used to generate the test instances
-in the original computational study; the results are therefore presented as
-implementation experiments, not as a reproduction of that study.
+type-A formulation and evaluate its implementations on synthetic instances,
+reporting solver status and independent schedule-validation outcomes. We also
+construct 320 semi-synthetic instances from public September 2025 Southwest
+timetables and test the basic-model correction on ten prespecified seven-day
+instances. All 20 models solve to reported optimality, but three basic-model
+assignments fail independent routing replay; all ten overlap-corrected
+assignments pass. Costs and maintenance parameters are assumed, not airline
+observations. The public-timetable inputs do not yet supply the overnight
+data needed to validate the maintenance policies. These results demonstrate
+the basic feasibility defect beyond the constructed counterexample, not a
+reproduction of the original airline benchmark or operational maintenance
+validation.
 \end{abstract}
 
 \begin{keyword}

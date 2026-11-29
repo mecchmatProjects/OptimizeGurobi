@@ -37,6 +37,7 @@ Thumbs.db
 results/tables/*.csv
 results/tables/bts_benchmark_*/
 results/tables/bts_sources_*/
+results/tables/bts_study_*/
 results/figures/*.png
 results/figures/*.pdf
 !results/reference/

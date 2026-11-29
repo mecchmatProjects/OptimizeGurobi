@@ -17,7 +17,8 @@ counterexample in \Cref{sec:maintenance} satisfies every split row while
 violating the flight-hour limit. The interval conditions instead activate
 the bound on each check-to-check period and opening prefix.
 
-The current computational package is reproducible but deliberately limited.
+The current computational records are source- and input-hashed but deliberately
+limited; a self-contained public release has not yet been validated.
 The executable model now contains named printed-Khaled, endpoint-split,
 corrected interval/prefix, Option~A and Option~B profiles. Runs record source
 and input hashes, solver configuration, status, bounds, model size and saved
@@ -37,11 +38,25 @@ their selected schedules often fail strict A-hour replay. The manuscript still
 does not reproduce the real-airline-derived computational tables of
 \citet{khaled2018compact}.
 
+The public-timetable extension audits 320 BTS-derived inputs and optimizes
+ten prespecified density-one, ten-aircraft, seven-day cases with both basic
+formulations. All 20 solves report optimality, but three basic-model
+assignments fail independent routing replay while all ten overlap-corrected
+assignments pass. This demonstrates a consequence of the routing defect
+beyond the constructed example. It does not
+estimate an airline-wide failure rate: all samples derive from one source
+month and costs are synthetic. None of the 320 inputs currently passes the
+Option~A/Option~B maintenance input certificates; no operational maintenance
+validation or original Table~10/11 reproduction follows.
+
 \subsection*{Future work}
 
 The next evidence steps are a heterogeneous and overnight ladder beyond 20
-aircraft, real operational timetables, additional commercial solver backends,
-and persistent-repository deposit of the immutable artifact. Option~A and
+aircraft, multiple operational timetable periods with documented maintenance
+windows and initial counters, additional commercial solver backends, and
+clean-environment validation followed by persistent-repository deposit.
+The old local archive is internally checksummed but stale and incomplete;
+it must not be described as ready for deposit. Option~A and
 Option~B have now been
 implemented distinctly and compared on certified protected-period inputs:
 Option~A retains explicit release conflicts and simultaneous-occupancy rows,

@@ -928,3 +928,76 @@ Routing replay does **not** certify maintenance feasibility. Keep infeasible,
 unsupported and time-limited maintenance outcomes when the runner is added;
 do not alter the data until all cases solve. No existing manuscript result,
 reference CSV or archived release is replaced by this generator.
+
+### Measured routing pilot and full input audit (29 November 2026)
+
+The completed study is
+[`bts_study_20261129_v3`](../results/tables/bts_study_20261129_v3/).
+It follows the approved budget: **10 inputs, 20 solves, 10 seconds per solve**,
+plus a non-optimization audit of all 320 inputs. It does not execute the
+1,000-call workload specifications above.
+
+From the project root, after generating the September 2025 dataset:
+
+```powershell
+.\.venv\Scripts\python.exe tests\run_bts_pilot.py `
+  --dataset results\tables\bts_benchmark_202509 `
+  --solver cplex --time-limit 10 `
+  --output-dir results\tables\bts_study_20261129_v3
+```
+
+Use a **fresh output directory** on a rerun; the script refuses to overwrite
+existing evidence. The fixed selection is density=1, P=10, H=7, replicates
+0..9, chosen before solving. Both models use C2-C3 routing balance, disable
+maintenance and reachability restrictions, and use the same synthetic
+assignment costs. `basic_balance` has no overlap rows; `pairwise_overlap`
+adds explicit pairs, not cliques. The model API's `allow_ferry=True` enables
+routing balance here; it does **not** introduce ferry flights.
+
+Protocol: CPLEX 12.9.0.0, one thread, presolve on, default cuts, seed
+20261129, relative MIP gap 1e-4, wall-clock limit 10 seconds, no MIP start.
+Profile order alternates by replicate. CPLEX shell presolve uses `"y"`;
+log names deliberately avoid `=`. HiGHS is an alternate supported backend
+(`--solver highs`), but the reported pilot uses CPLEX only. Default cuts and
+the lack of presolve-off runs distinguish this pilot from the original
+Tables 5/6 protocol.
+
+All 20 solves report optimality, with zero model gap to numerical precision.
+The **basic model fails independent routing replay on replicates 0, 1 and 8**;
+all ten corrected assignments pass. Failed basic incumbents satisfy their
+model rows but contain impossible same-aircraft flight assignments. Their
+objectives are not physically feasible upper bounds or operating-cost savings.
+Mean build times are 0.103/0.272 seconds, median solve-call wall times
+0.407/0.807 seconds, and mean total per-run wall times 0.594/1.340 seconds
+for basic/corrected. Solve-call time includes writing/loading; total time
+also includes build/replay. `cpu_s` is empty because external CPU consumption
+was not measured. Single repeats and one shared source month permit
+descriptive reporting, not significance or population-prevalence claims.
+
+All 320 supplied routing certificates and independent inventory fleet bounds
+pass. There are 314 inputs with same-origin departure ties and 320 with UTC
+day-crossing flights. **0/320 satisfy the current Option A input certificate,
+and 0/320 satisfy Option B**. Missing windows/buffers and protected-period
+assumptions must not be filled silently; unsupported is not infeasible.
+No maintenance solve or Table 10/11 reproduction was performed.
+
+Evidence includes `runs.csv`, solver logs, saved solver assignments,
+`input_audit.csv`, detailed input-certificate diagnostics, protocol metadata,
+`summary.json` and SHA256 manifests. `sources.zip` captures the executed source,
+but depends on the separately stored dataset: it is not a self-contained
+public release. The historical November 20 archive remains unchanged, stale
+and incomplete. See the [pilot and discrepancy report](BTS_PILOT_REPORT.md)
+for fingerprints, failed setup attempts, exact per-input outcomes and
+remaining scientific gaps.
+
+Validation:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q tests
+.\.venv\Scripts\python.exe -m pytest -q Thesis\code\tests\test_bts_pilot.py
+```
+
+The current root suite passes 106 tests; the five new pilot cases also pass
+from the Thesis mirror. Solver integration tests use CPLEX and HiGHS on a
+known invalid-basic/valid-corrected assignment; neither backend was skipped
+in this environment.

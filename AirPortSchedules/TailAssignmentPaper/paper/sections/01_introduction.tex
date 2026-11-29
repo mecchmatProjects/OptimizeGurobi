@@ -18,8 +18,10 @@ formulation for the TAP, featuring only $O(n_f n_p)$ binary variables (where
 $n_f$ is the number of flights and $n_p$ the fleet size).  This is a
 significant reduction over the classic multi-commodity flow model of
 \citet{levin1971scheduling}, which requires $O(n_f^2 n_p)$ variables.
-That paper evaluates the basic model on 400 instances generated from a
-real airline data set, with up to about 1\,500 flight legs and 40 aircraft,
+That paper states that it evaluates the basic model on 400 instances generated
+from a real airline data set; the displayed two-density, four-fleet,
+four-horizon grid with ten instances per cell accounts for 320.
+The reported instances contain up to about 1\,500 flight legs and 40 aircraft,
 using CPLEX 12.6 on an Intel Core i7-3740QM workstation. Without presolve,
 the reported average residual gap is zero for every instance class except
 the largest density-one class (1\,494 flights, 40 aircraft, 30 days), for
@@ -62,6 +64,14 @@ triggered by cumulative flight hours:
   solver metadata, matched objectives, repeated paired timing observations and
   independent schedule replay. The historical event model is recovered for
   audit but remains explicitly unverified for broader equivalence claims.
+
+\item \textbf{Public-timetable evidence.} We construct a
+  semi-synthetic benchmark using public BTS schedules and audit all 320
+  inputs. A prespecified ten-input routing pilot returns three
+  basic-model optima that fail physical replay, whereas all ten optima with
+  pairwise overlap rows pass. This extends the basic counterexample to
+  public-timetable instances; it does not establish maintenance validity,
+  population-level failure rates or operational cost savings.
 \end{enumerate}
 
 \subsection*{Paper organisation}

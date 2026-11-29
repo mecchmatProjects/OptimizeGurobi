@@ -307,6 +307,124 @@ establish full event-model equivalence. Event objectives and timings remain
 excluded from result tables until the same route, capacity, calendar and
 counterexample battery passes on a wider certified fixture set.
 
+\clearpage
+\subsection{Public-timetable reconstruction and routing pilot}
+\label{sec:bts_pilot}
+
+To test the basic feasibility correction outside the small synthetic
+families, we use the September 2025 Reporting Carrier On-Time Performance
+extract from the US Bureau of Transportation Statistics
+\citep{bts2025ontime}. The source ZIP contains 562\,439 records; selecting
+Southwest, excluding 472 cancelled/diverted records and 977 records outside
+the complete UTC horizon leaves 108\,912 scheduled flights. Origin-local
+scheduled departure is converted using IANA timezones obtained from
+OpenFlights \citep{openflights2026data}. Scheduled elapsed time determines
+arrival, which is cross-checked against the destination-local schedule.
+Exposure is therefore measured in scheduled block minutes, not airborne
+minutes. The retrospective exclusions are explicit; these are not
+prospective disruption-recovery experiments.
+
+For each horizon, an exact minimum no-ferry path cover is constructed with
+a 30-minute turn and freely inferred initial positions. We sample $|\Pc|$
+rotations, then retain the flights of
+$\lfloor\delta |\Pc|\rfloor$ selected rotations, following the sampling
+structure of Section~4.1 of \citet{khaled2018compact}. Homogeneous aircraft
+compatibility and inferred initial positions replace unavailable airline
+fleet data. Assignment costs are synthetic uniform integers in
+$[1000,9000]$. The busiest quarter of airports receive assumed maintenance
+capacity and duration parameters; these are not observed maintenance data.
+
+The reconstructed grid contains 320 files, with ten inputs for each
+combination of fleet size $|\Pc|\in\{10,20,30,40\}$,
+horizon $H\in\{7,15,21,30\}$ and nominal density $\delta\in\{0.95,1\}$.
+The floor policy yields actual densities
+0.90, 0.95, $28/30$ and 0.95 for the nominal 0.95 fleet sizes; both requested
+and achieved densities are retained. The grid follows the original printed
+rows rather than inventing the 80 additional cases implicit in its prose
+count of 400. Workload files specify 1\,000 possible calls across the original
+Tables~5, 6, 10 and 11, sharing inputs between maintenance variants and
+presolve settings. These specifications are not measured results.
+All instances share one underlying source month, and sampled flight sets
+can overlap; 320 generated files are not 320 independent operational
+observations.
+
+\paragraph{Complete input audit.}
+All 320 routing certificates pass independent coverage, station-continuity
+and turn-time replay. Airport-inventory lower bounds equal the number of
+aircraft used by each certificate, independently checking the declared
+minimum fleet. Of the 320 inputs, 314 contain simultaneous departures at
+the same airport and all 320 contain UTC day-crossing flights. Neither
+Option~A nor Option~B accepts any input as currently supplied: service
+windows and preparation/release buffers are absent, and Option~B also lacks
+protected periods and violates its same-day-flight assumption. These are
+\emph{unsupported inputs}, not proofs of maintenance infeasibility. No BTS
+maintenance optimization was performed. The current runner also does not
+consume the generated station/day/aircraft maintenance costs or implement
+the landing-count resource required by the original Table~11.
+
+\paragraph{Pilot protocol.}
+We selected the ten density-one cases with ten aircraft and a seven-day horizon
+(replicates 0--9, 301--332 flights) before observing any solver outcome.
+The two models differ only in the addition of pairwise non-overlap rows:
+both retain basic coverage and strict-time balance, disable maintenance and
+reachability restrictions, and minimize the identical assignment costs.
+CPLEX~12.9.0.0 uses one thread, presolve on, default cuts, random seed
+20261129, relative MIP tolerance $10^{-4}$ and a 10-second wall-clock solver
+limit. No MIP start is supplied. Profile order alternates by replicate.
+Default cuts differ from the cut-disabled original Tables~5/6 protocol;
+this is a feasibility-correction pilot, not an exact replication of those
+tables or a presolve comparison.
+\Cref{tab:bts_routing_pilot} reports all ten paired outcomes.
+
+\begin{table}[htbp]
+\centering\small
+\caption{BTS-derived routing pilot: all 20 models report optimality within
+the budget, with recorded gaps zero to numerical precision. Objectives are
+synthetic cost units, not monetary operating costs. Replay checks routing
+only. B denotes basic balance; O adds pairwise overlap rows.}
+\label{tab:bts_routing_pilot}
+\begin{tabular}{rrrrcc}
+\toprule
+Replicate & $|\F|$ & B objective & O objective & B replay & O replay \\
+\midrule
+0 & 315 & 1450484 & 1453012 & fail & pass \\
+1 & 320 & 1473340 & 1478131 & fail & pass \\
+2 & 312 & 1421983 & 1421983 & pass & pass \\
+3 & 314 & 1461549 & 1461549 & pass & pass \\
+4 & 320 & 1480286 & 1480286 & pass & pass \\
+5 & 321 & 1472027 & 1472027 & pass & pass \\
+6 & 321 & 1431712 & 1431712 & pass & pass \\
+7 & 326 & 1432783 & 1432783 & pass & pass \\
+8 & 332 & 1570675 & 1576200 & fail & pass \\
+9 & 301 & 1389833 & 1389833 & pass & pass \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Three basic-model incumbents fail replay despite satisfying every
+basic-model row when their saved assignments are reloaded. Together they
+contain eight conflicting flight pairs; the largest intersection of
+turn-extended occupancy intervals is 160 minutes. Each failed case includes
+a simultaneous-departure conflict. For example, replicate~0 assigns aircraft
+9 to both HOU--HRL and HOU--ONT departing at minute 5090, with arrivals at
+5155 and 5285. This is precisely a physically impossible shared departure,
+not merely a statistical difference in running time.
+All ten overlap-corrected incumbents pass replay. For the three failed basic
+cases, the corrected objectives are higher by 0.174\%, 0.325\% and 0.352\%;
+the cheaper invalid assignments are not operational savings. In the seven
+jointly valid cases, objectives agree within $1.5\times10^{-8}$.
+
+Mean build times are 0.103 and 0.272 seconds for B and O; median solve-call
+wall times are 0.407 and 0.807 seconds, respectively. Mean per-run total
+times, including construction and replay, are 0.594 and 1.340 seconds.
+Solve-call time includes model writing, solver execution and solution
+loading, but excludes construction and replay. External-solver CPU time
+is not measured. With one solve per input/profile and a single shared source
+month, these are descriptive timings: no significance test, population
+failure-rate estimate or general speed claim is made. The observed 3/10
+failure count demonstrates the defect in this selected sample, not its
+frequency across airlines.
+
 \subsection{Artifacts and limitations}
 
 The five supported outputs are stored as
@@ -314,17 +432,30 @@ The five supported outputs are stored as
 \path{.metadata.json}, \path{.schedules.json} and \path{.sources.zip}
 sidecars. The unsupported control is stored as
 {\small\path{profile_option_b_unsupported_20261118.csv}}.
-The versioned submission artifact is built at
-\path{results/archive/profile_evidence_20261120/}. It contains the source,
-input JSON, result CSVs, sidecars, figures, manuscript, a fixed-timestamp ZIP and
-a SHA256 file manifest. A persistent repository deposit and its DOI remain a
-submission-time external action; the archive is already content-addressed and
-ready for deposit without regenerating results.
-The final test baseline is 93 passing tests, including independent certificate,
-C13, C8, Option~A,
-Option~B and event-counterexample tests. The current experiment still does
-not cover heterogeneous or cross-midnight fleets above the reported cells,
-fleets above 20 aircraft, real operational disruption data, Gurobi, or broad
-hardware-level runtime variability. Synthetic instances remain distinct from
-the real-airline-derived study in
-\citet{khaled2018compact}; no claim of reproducing that benchmark is made.
+The historical snapshot at
+\path{results/archive/profile_evidence_20261120/} has a valid ZIP checksum,
+but it is not a current submission-ready artifact: it predates the repaired
+timing summarizer and manuscript, omits the paired-inference CSV, and lacks
+a module imported by its bundled tests. Internal checksums establish integrity,
+not completeness or portability. A refreshed, clean-environment-validated
+release and an actual persistent deposit/DOI remain open work.
+
+The new data generator and bounded evaluator are
+\path{tests/generate_bts_benchmark.py} and \path{tests/run_bts_pilot.py}.
+The dataset is stored under \path{results/tables/bts_benchmark_202509/};
+the completed evaluation is \path{results/tables/bts_study_20261129_v3/}.
+Its CSV, saved assignments, solver logs, source snapshot and manifest retain
+all 20 runs and all 320 input-audit outcomes. Two earlier startup attempts
+failed before optimization because of CPLEX logfile naming and Boolean
+presolve syntax; they are retained separately, not mixed with the completed
+pilot. The revised root test suite passes 106 tests, including both solver
+backends on an explicit invalid-basic/valid-corrected routing fixture.
+
+The BTS study adds public-timetable evidence for basic feasibility only.
+The larger grid is audited, not fully optimized; the original maintenance
+results still stop at their reported synthetic scale cells. Broader
+heterogeneous maintenance, additional source months, real maintenance records,
+disruption recovery and broad hardware-level runtime variability remain
+unvalidated. The original Khaled benchmark files have not been authenticated
+in this project. Neither the synthetic studies nor the BTS reconstruction
+reproduce that benchmark.

@@ -91,9 +91,10 @@ and omits timing rows made redundant by that certificate. Both retain the same
 arrival-trigger convention and the requirement that a check follows the
 aircraft's last flight of the day.
 
-For both approaches, specify the check duration $\tau^A_j>0$ and nonnegative
-preparation and release buffers $\eta^-_j,\eta^+_j$, all in minutes. The
-relationship of these buffers to ordinary turn time must be declared:
+For both approaches, specify the check duration $\tau^A>0$, shared across
+aircraft in the implementation, and nonnegative preparation and release
+buffers $\eta^-_j,\eta^+_j$, all in minutes. The relationship of these buffers
+to ordinary turn time must be declared:
 the existing turn-time constraints remain applicable, and an overlap between
 turnaround work and maintenance must not be assumed implicitly. To make
 the daily capacity model sufficient, interpret each unit of
@@ -106,14 +107,14 @@ instead need explicit resource-scheduling constraints.
 Let $[\ell_{md},u_{md}]$ be the available service window at airport $m$
 for the night following day $d$, expressed in absolute minutes. The window
 may cross midnight but must end during day $d+1$; successive service
-windows at the same station must not overlap. The window covers the check
-itself; preparation and release buffers describe additional aircraft
-unavailability. For an eligible arrival
+windows at the same station must not overlap for a certified Option~A input.
+The window covers the check itself; preparation and release buffers describe
+additional aircraft unavailability. For an eligible arrival
 $i\in\mathcal{E}^A_d$ at $m=\aI{i}$, compute
 \begin{align}
   S_{ijd}&=\max\{\tI{i}+\eta^-_j,\ell_{md}\},
     \label{eq:a_overnight_start}\\
-  C_{ijd}&=S_{ijd}+\tau^A_j,\qquad
+  C_{ijd}&=S_{ijd}+\tau^A,\qquad
   R_{ijd}=C_{ijd}+\eta^+_j.
     \label{eq:a_overnight_release}
 \end{align}
@@ -142,9 +143,11 @@ different departure days and may satisfy ordinary turn time. The proposed
 rows reject that combination rather than allowing a reset between them.
 
 \begin{proposition}[Option A executability for selected triggers]
-  Let $(x,z,y)$ satisfy C1--C5, C9--C11, the Option A fixed trigger-domain
-  restrictions, \eqref{eq:a_overnight_conflicts}, and the simultaneous bay
-  capacity rows. If a trigger $z_{ijd}=1$, it has a reserved interval
+  Let $(x,z,y)$ satisfy the basic routing constraints, the check-placement
+  constraints \eqref{eq:a_check_eligibility}--\eqref{eq:a_check_capacity},
+  the Option A fixed trigger-domain restrictions,
+  \eqref{eq:a_overnight_conflicts}, and the simultaneous bay capacity rows.
+  If a trigger $z_{ijd}=1$, it has a reserved interval
   $[S_{ijd},C_{ijd})$ inside its declared service window, no selected flight
   departs from trigger arrival until $R_{ijd}$, and at most
   $\mathrm{mcap}_{m,d}$ selected intervals overlap at any instant at station
@@ -153,12 +156,14 @@ rows reject that combination rather than allowing a reset between them.
 \end{proposition}
 
 \begin{proof}
-  C9 links the trigger to its assigned flight and C11 selects at most one
-  trigger per aircraft-day. Triggers with $C_{ijd}>u_{md}$ or a terminal
+  Equation~\eqref{eq:a_check_assignment} links the trigger to its assigned
+  flight, while \eqref{eq:a_check_link} selects at most one trigger per
+  aircraft-day. Triggers with $C_{ijd}>u_{md}$ or a terminal
   deadline violation are fixed to zero. For a selected trigger, Option A's
   conflict rows forbid every otherwise selected departure with
-  $\tI{i}\le\tD{i'}<R_{ijd}$; C1--C5 supply one continuous, non-overlapping
-  route for the remaining departures. Simultaneous occupancy is checked at
+  $\tI{i}\le\tD{i'}<R_{ijd}$; the basic assignment, continuity, and pairwise
+  non-overlap constraints supply a continuous route for the remaining
+  departures. Simultaneous occupancy is checked at
   every event start, which is sufficient for equal and unequal fixed intervals
   because occupancy can increase only at a start. Thus the release and bay
   conditions hold directly, not as an unstated nightly assumption.
@@ -175,11 +180,14 @@ for every allowed aircraft assignment, not merely for a selected solution:
   flight on day $d+1$ departs before $u_d$. Thus no flight crosses the
   protected period.
 \item The available period satisfies
-  $\tau^A_j+\eta^+_j\le u_d-\ell_d$ for every compatible aircraft.
+  $\tau^A+\eta^+_j\le u_d-\ell_d$ for every compatible aircraft.
   A check can start at $\ell_d$ and the aircraft can be released by $u_d$.
 \item The reserved maintenance slots and required staff are available
   throughout the protected period, with the same capacity interpretation
   as in Option A.
+\item Successive service windows at each usable station do not overlap.
+  This ensures that maintenance intervals from different service nights
+  cannot consume bay capacity simultaneously.
 \item The final protected period is available even when it extends beyond
   the last operating day. Any prescribed latest terminal release time
   $b_j$ satisfies $b_j\ge u_{n_d}$ for each aircraft.
@@ -253,14 +261,18 @@ flight block, the protected period, and the first next-day departure.
 \begin{proof}
   Certification places every compatible flight outside the protected period,
   and every selected trigger arrival reaches its station before the protected
-  period after accounting for preparation. Therefore Option A's earliest
-  start is exactly the protected-period start. The period contains check and
-  release work, the terminal deadline contains the final release, and no
-  selected departure can fall inside the Option A release interval. Thus every
-  Option A timing conflict row is implied by the certificate and no selected
-  Option B placement can violate one. C10 bounds the number of checks on an
-  airport-day. Since all certified checks start in the common protected period
-  with equal A duration, this count also dominates simultaneous occupancy.
+  period after accounting for preparation. The service-window lower bound and
+  arrival-plus-preparation time are both no later than $\ell_d$, so Option~A's
+  earliest start is no later than $\ell_d$. The duration-plus-release bound
+  then ensures that every selected check is released by $u_d$. The terminal
+  deadline contains the final release, and no selected departure can fall
+  inside the Option~A release interval. Thus every Option~A timing conflict
+  row is implied by the certificate and no selected Option~B placement can
+  violate one. Equation~\eqref{eq:a_check_capacity} bounds the number of
+  checks on an airport-day, and therefore dominates simultaneous occupancy
+  within that service night without requiring a common start time.
+  The non-overlapping successive service windows prevent intervals from
+  different nights from overlapping.
   In the same certificate, all flights finish before a reset and all next-day
   flights start after release, so the day interval and prefix rows imply the
   timestamp-level exposure rows in \eqref{eq:option_a_opening_timestamp} and
@@ -271,7 +283,8 @@ flight block, the protected period, and the first next-day departure.
 
 The implementation keeps Option A's timing rows and simultaneous occupancy
 rows explicitly, while Option B relies on the successful certificate and
-ordinary airport-day C10 capacity. Failed certification returns
+ordinary airport-day capacity in \eqref{eq:a_check_capacity}. Failed
+certification returns
 \texttt{unsupported}; it is not an infeasibility proof. Computational
 comparisons on this class must still replay completion, release and objective
 reconstruction rather than inferring physical feasibility from projection

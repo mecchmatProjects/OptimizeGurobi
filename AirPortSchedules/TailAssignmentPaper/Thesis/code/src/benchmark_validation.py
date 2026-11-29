@@ -288,6 +288,27 @@ def certify_option_a_input(instance):
                 errors.append(f"invalid {name} buffer for aircraft {aircraft}")
 
     station_capacity = instance.get("Station_Capacity", {})
+    for station, station_windows in windows.items():
+        if station_capacity.get(station, 0) <= 0 or not isinstance(station_windows, dict):
+            continue
+        ordered_windows = []
+        for day, window in station_windows.items():
+            if not isinstance(window, (list, tuple)) or len(window) != 2:
+                continue
+            try:
+                lower, upper = map(float, window)
+            except (TypeError, ValueError):
+                continue
+            if lower <= upper:
+                ordered_windows.append((lower, upper, day))
+        ordered_windows.sort(key=lambda window: (window[0], window[1], str(window[2])))
+        for previous, current in zip(ordered_windows, ordered_windows[1:]):
+            if current[0] < previous[1]:
+                errors.append(
+                    f"overlapping service windows for station {station} "
+                    f"on days {previous[2]} and {current[2]}"
+                )
+
     for flight in instance.get("Flights", []):
         station = flight[2]
         if station_capacity.get(station, 0) <= 0:

@@ -1,13 +1,29 @@
+import math
+
 from experiments.generate_profile_timing import (
     build_heterogeneous_instance,
     build_instance,
     build_option_a_overnight_instance,
 )
+from experiments.summarize_profile_timing import input_level_log_ratios
 from src.benchmark_validation import (
     certify_option_a_input,
     certify_option_b_input,
     validate_benchmark_certificate,
 )
+
+
+def test_repeated_timing_pairs_are_aggregated_by_independent_input():
+    values = input_level_log_ratios([
+        ("input-a", 2.0, 1.0),
+        ("input-a", 0.5, 1.0),
+        ("input-b", 4.0, 1.0),
+        ("input-b", 4.0, 1.0),
+    ])
+
+    assert len(values) == 2
+    assert math.isclose(values[0], 0.0, abs_tol=1e-12)
+    assert math.isclose(values[1], math.log(4.0), abs_tol=1e-12)
 
 
 def test_profile_timing_generator_is_deterministic_and_certified():

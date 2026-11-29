@@ -82,22 +82,22 @@ $|P|$ & $H$ & Profile & Wall time (s) & Replay pass & Replay fail \\
 3 & 4 & Endpoint split & $0.0630\pm0.0111$ & 10 & 0 \\
 3 & 4 & Corrected A interval & $0.0578\pm0.0078$ & 10 & 0 \\
 3 & 4 & Option A & $0.0580\pm0.0079$ & 10 & 0 \\
-3 & 4 & Option B & $0.0599\pm0.0072$ & 10 & 0 \\
+3 & 4 & Option B & $0.0645\pm0.0229$ & 10 & 0 \\
 3 & 5 & Khaled printed & $0.0620\pm0.0035$ & 0 & 10 \\
 3 & 5 & Endpoint split & $0.0724\pm0.0170$ & 0 & 10 \\
 3 & 5 & Corrected A interval & $0.0669\pm0.0016$ & 10 & 0 \\
 3 & 5 & Option A & $0.0658\pm0.0018$ & 10 & 0 \\
-3 & 5 & Option B & $0.0669\pm0.0013$ & 10 & 0 \\
+3 & 5 & Option B & $0.0737\pm0.0091$ & 10 & 0 \\
 5 & 4 & Khaled printed & $0.0841\pm0.0168$ & 0 & 10 \\
 5 & 4 & Endpoint split & $0.1013\pm0.0188$ & 10 & 0 \\
 5 & 4 & Corrected A interval & $0.0834\pm0.0033$ & 10 & 0 \\
 5 & 4 & Option A & $0.0882\pm0.0089$ & 10 & 0 \\
-5 & 4 & Option B & $0.0833\pm0.0022$ & 10 & 0 \\
+5 & 4 & Option B & $0.0864\pm0.0040$ & 10 & 0 \\
 5 & 5 & Khaled printed & $0.1013\pm0.0026$ & 0 & 10 \\
 5 & 5 & Endpoint split & $0.1139\pm0.0057$ & 0 & 10 \\
 5 & 5 & Corrected A interval & $0.1089\pm0.0025$ & 10 & 0 \\
 5 & 5 & Option A & $0.1138\pm0.0054$ & 10 & 0 \\
-5 & 5 & Option B & $0.1079\pm0.0016$ & 10 & 0 \\
+5 & 5 & Option B & $0.1078\pm0.0031$ & 10 & 0 \\
 \bottomrule
 \end{tabular}
 \end{table*}
@@ -149,16 +149,18 @@ $|P|$ & $H$ & Profile & Runs & Optimal & Replay pass & Mean $\pm$ SD (s) \\
 \end{table*}
 
 For the direct Option~A/Option~B comparison, all 120 pairs returned the same
-objective. A paired two-sided Wilcoxon test on log wall-time ratios was applied
-within each fleet/horizon cell, followed by Holm correction across the four
-cells. Median A/B ratios were 1.012, 1.038, 1.021 and 1.022, with Holm-adjusted
-$p$-values 0.524, 0.157, 0.524 and 0.015. Only the $(5,5)$ cell survives the
-four-cell correction, indicating a small A-over-B runtime increase in that
-cell, while the other three show no resolved difference. The result is not a
+objective. For inference, the three paired log wall-time ratios were averaged
+within each of the 10 independent inputs per cell; a two-sided Wilcoxon
+signed-rank test was then applied to these 10 input-level values, followed by
+Holm correction across the four cells. The median input-level A/B ratios were
+1.019, 1.026, 1.013 and 1.036, with Holm-adjusted $p$-values 0.387, 0.316,
+0.922 and 0.008, respectively. Only the $(5,5)$ cell survives the four-cell
+correction, indicating a small A-over-B runtime increase in that cell, while
+the other three show no resolved difference. The result is not a
 claim of a general speed advantage: solve times are below 0.12 seconds and the
-sign varies by cell. It does establish, on this certified class, that the
-simplified Option~B constraints preserve the returned objectives and replayed
-feasibility under the matched protocol.
+effect magnitude varies by cell. It does establish, on this certified class,
+that the simplified Option~B constraints preserve the returned objectives and
+replayed feasibility under the matched protocol.
 
 The Khaled and split profiles solved all original timing cases optimally, but
 their schedules failed strict A-hour replay in 35 and 20 cases, respectively;
@@ -176,9 +178,10 @@ Each pattern has matching metadata, schedules and source archives.
 \centering
 \includegraphics[width=0.88\linewidth]{figures/option_a_b_paired_timing_repeats3_20261118.png}
 \caption{Thirty paired Option A/Option B wall-time observations per
-fleet/horizon cell (10 inputs, three solves each). The dashed diagonal denotes
-equal runtime. Every pair had equal optimal objectives and both schedules
-passed independent replay. After Holm adjustment across four cells, only the
+fleet/horizon cell (10 inputs, three solves each). Inferential tests aggregate
+the three log ratios within each input. The dashed diagonal denotes equal
+runtime. Every pair had equal optimal objectives and both schedules passed
+independent replay. After Holm adjustment across four cells, only the
 $(5,5)$ comparison is resolved, with a small Option-A-over-Option-B runtime
 increase; this does not establish a general speed ranking.}
 \label{fig:option_a_b_timing}
@@ -317,7 +320,7 @@ input JSON, result CSVs, sidecars, figures, manuscript, a fixed-timestamp ZIP an
 a SHA256 file manifest. A persistent repository deposit and its DOI remain a
 submission-time external action; the archive is already content-addressed and
 ready for deposit without regenerating results.
-The final test baseline is 91 passing tests, including independent certificate,
+The final test baseline is 93 passing tests, including independent certificate,
 C13, C8, Option~A,
 Option~B and event-counterexample tests. The current experiment still does
 not cover heterogeneous or cross-midnight fleets above the reported cells,

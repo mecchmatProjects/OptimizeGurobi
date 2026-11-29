@@ -165,6 +165,30 @@ def test_option_a_and_b_certification_are_explicit_and_independent():
     assert any("protected period" in error for error in report["errors"])
 
 
+def test_option_certification_rejects_overlapping_station_windows():
+    instance = _instance()
+    instance["Maintenance_Buffers"] = {
+        "A": {"0": {"preparation": 0, "release": 5}}
+    }
+    instance["Maintenance_Service_Windows"] = {
+        "A": {"1": [300, 400], "2": [390, 500]},
+        "B": {"1": [300, 400], "2": [420, 500]},
+    }
+    instance["Protected_Maintenance_Periods"] = {
+        "1": [300, 360],
+        "2": [420, 480],
+    }
+    instance["Terminal_Release_Minutes"] = {"0": 1920}
+
+    option_a = certify_option_a_input(instance)
+    option_b = certify_option_b_input(instance)
+
+    assert option_a["status"] == "UNSUPPORTED"
+    assert option_b["status"] == "UNSUPPORTED"
+    assert any("overlapping service windows" in error for error in option_a["errors"])
+    assert any("overlapping service windows" in error for error in option_b["errors"])
+
+
 def test_day_start_maintenance_is_flagged_as_not_milp_representable():
     certificate = {
         "assignment": {"0": 0, "1": 0},

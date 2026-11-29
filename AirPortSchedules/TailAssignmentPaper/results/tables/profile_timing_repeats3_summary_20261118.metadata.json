@@ -133,6 +133,6 @@
     "option_b": "7688fc3071947137c9b8d2ce2971b1e5a70d76d6dc37df7170a6d1b862cc90dc"
   },
   "summary_csv_sha256": "7cc7380a8ff5dafe03ebef7d72c586f8a4d2bcc183ed4e9f53abab3837e833da",
-  "paired_csv_sha256": "b94564a820490d2d8f02d206cb911a91d516c67deae1bdbdd7ce111dc799985b",
-  "interpretation": "Descriptive paired solve timings. Objective parity is reported only for jointly optimal runs. Profiles with replay failures are not feasible-quality comparisons."
+  "paired_csv_sha256": "ca9aee0865e5142202fe82d77cc299f5c46ce2f4300919369a6af81fbe3a68ee",
+  "interpretation": "Descriptive paired solve timings. Objective parity is reported only for jointly optimal runs. Profiles with replay failures are not feasible-quality comparisons. For inference, repeated paired log ratios are averaged within each independent input before Wilcoxon tests; Holm correction is applied across the four fleet/horizon cells."
 }

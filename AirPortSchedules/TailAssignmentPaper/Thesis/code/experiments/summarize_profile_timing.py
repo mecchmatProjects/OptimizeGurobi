@@ -72,6 +72,14 @@ def holm_adjust(rows):
     return adjusted
 
 
+def input_level_log_ratios(paired):
+    """Average repeated paired log ratios within each independent input."""
+    grouped = {}
+    for stem, profile_time, baseline_time in paired:
+        grouped.setdefault(stem, []).append(math.log(profile_time / baseline_time))
+    return [statistics.mean(grouped[stem]) for stem in sorted(grouped)]
+
+
 def summarize(directory: Path, suffix: str, output: Path, profiles=PROFILES) -> tuple[Path, Path]:
     rows_by_profile, input_hashes = read_rows(directory, suffix, profiles)
     groups = sorted({(key[0], key[1]) for key in input_hashes})
@@ -102,17 +110,24 @@ def summarize(directory: Path, suffix: str, output: Path, profiles=PROFILES) -> 
 
             if profile == "corrected_a_interval":
                 continue
-            paired = [
-                (rows_by_profile[profile][key], baseline[key])
+            paired_keys = [
+                key
                 for key in keys
                 if rows_by_profile[profile][key]["status"] == "optimal"
                 and baseline[key]["status"] == "optimal"
                 and float(rows_by_profile[profile][key]["wall_s"]) > 0
                 and float(baseline[key]["wall_s"]) > 0
             ]
+            paired = [(rows_by_profile[profile][key], baseline[key]) for key in paired_keys]
             ratios = [float(left["wall_s"]) / float(right["wall_s"]) for left, right in paired]
-            log_ratios = [math.log(ratio) for ratio in ratios]
-            p_value = wilcoxon(log_ratios, zero_method="wilcox", alternative="two-sided").pvalue
+            input_log_ratios = input_level_log_ratios(
+                (key[2], float(rows_by_profile[profile][key]["wall_s"]), float(baseline[key]["wall_s"]))
+                for key in paired_keys
+            )
+            p_value = (
+                wilcoxon(input_log_ratios, zero_method="wilcox", alternative="two-sided").pvalue
+                if input_log_ratios else ""
+            )
             same_objective = sum(
                 math.isclose(float(left["objective"]), float(right["objective"]), rel_tol=0, abs_tol=1e-5)
                 for left, right in paired
@@ -123,13 +138,17 @@ def summarize(directory: Path, suffix: str, output: Path, profiles=PROFILES) -> 
                 "profile": profile,
                 "baseline": "corrected_a_interval",
                 "paired_optimal_n": len(paired),
+                "independent_input_n": len(input_log_ratios),
                 "same_objective_n": same_objective,
                 "profile_faster_n": sum(ratio < 1 for ratio in ratios),
                 "median_wall_ratio": statistics.median(ratios) if ratios else "",
+                "input_level_median_wall_ratio": (
+                    statistics.median(math.exp(value) for value in input_log_ratios)
+                    if input_log_ratios else ""
+                ),
                 "wilcoxon_p_two_sided": p_value if ratios else "",
                 "geomean_wall_ratio_profile_over_baseline": (
-                    math.exp(statistics.mean(math.log(ratio) for ratio in ratios))
-                    if ratios else ""
+                    math.exp(statistics.mean(input_log_ratios)) if input_log_ratios else ""
                 ),
                 "both_replay_pass_n": sum(
                     left["replay_status"] == right["replay_status"] == "pass"
@@ -143,38 +162,47 @@ def summarize(directory: Path, suffix: str, output: Path, profiles=PROFILES) -> 
 
         option_a = rows_by_profile["option_a"]
         option_b = rows_by_profile["option_b"]
-        option_pairs = [
-            (option_a[key], option_b[key])
+        option_keys = [
+            key
             for key in keys
             if option_a[key]["status"] == "optimal"
             and option_b[key]["status"] == "optimal"
             and float(option_a[key]["wall_s"]) > 0
             and float(option_b[key]["wall_s"]) > 0
         ]
+        option_pairs = [(option_a[key], option_b[key]) for key in option_keys]
         option_ratios = [
             float(left["wall_s"]) / float(right["wall_s"])
             for left, right in option_pairs
         ]
-        option_log_ratios = [math.log(ratio) for ratio in option_ratios]
+        option_input_log_ratios = input_level_log_ratios(
+            (key[2], float(option_a[key]["wall_s"]), float(option_b[key]["wall_s"]))
+            for key in option_keys
+        )
         option_p_value = wilcoxon(
-            option_log_ratios, zero_method="wilcox", alternative="two-sided"
-        ).pvalue
+            option_input_log_ratios, zero_method="wilcox", alternative="two-sided"
+        ).pvalue if option_input_log_ratios else ""
         paired_rows.append({
             "P": fleet,
             "H": horizon,
             "profile": "option_a_vs_option_b",
             "baseline": "option_b",
             "paired_optimal_n": len(option_pairs),
+            "independent_input_n": len(option_input_log_ratios),
             "same_objective_n": sum(
                 math.isclose(float(left["objective"]), float(right["objective"]), rel_tol=0, abs_tol=1e-5)
                 for left, right in option_pairs
             ),
             "profile_faster_n": sum(ratio < 1 for ratio in option_ratios),
             "median_wall_ratio": statistics.median(option_ratios) if option_ratios else "",
+            "input_level_median_wall_ratio": (
+                statistics.median(math.exp(value) for value in option_input_log_ratios)
+                if option_input_log_ratios else ""
+            ),
             "wilcoxon_p_two_sided": option_p_value if option_ratios else "",
             "geomean_wall_ratio_profile_over_baseline": (
-                math.exp(statistics.mean(math.log(ratio) for ratio in option_ratios))
-                if option_ratios else ""
+                math.exp(statistics.mean(option_input_log_ratios))
+                if option_input_log_ratios else ""
             ),
             "both_replay_pass_n": sum(
                 left["replay_status"] == right["replay_status"] == "pass"
@@ -215,7 +243,9 @@ def summarize(directory: Path, suffix: str, output: Path, profiles=PROFILES) -> 
         "paired_csv_sha256": digest(paired_output),
         "interpretation": (
             "Descriptive paired solve timings. Objective parity is reported only for jointly optimal runs. "
-            "Profiles with replay failures are not feasible-quality comparisons."
+            "Profiles with replay failures are not feasible-quality comparisons. For inference, repeated "
+            "paired log ratios are averaged within each independent input before Wilcoxon tests; Holm "
+            "correction is applied across the four fleet/horizon cells."
         ),
     }
     output.with_suffix(".metadata.json").write_text(

@@ -35,6 +35,8 @@ Thumbs.db
 
 # Generated results (large, re-runnable)
 results/tables/*.csv
+results/tables/bts_benchmark_*/
+results/tables/bts_sources_*/
 results/figures/*.png
 results/figures/*.pdf
 !results/reference/

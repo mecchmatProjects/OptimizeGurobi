@@ -782,3 +782,149 @@ The new release contains a source/environment manifest and per-file SHA256
 hashes. These commands were executed for revision 3; choose a new release path
 for any subsequent snapshot. Existing directories are rejected rather than overwritten. Solver temp
 files, canonical instances, logs and thesis ZIP/Word deliverables are not copied.
+
+## 14. BTS-based reconstruction
+
+`tests/generate_bts_benchmark.py` generates **semi-synthetic, real-timetable-based
+counterparts**, not Khaled's original instances or numerical results. It is a
+standalone CLI, not an automatically executed pytest test. Use Python 3.11+
+with the root dependencies (and `pytest` for the focused tests). No solver is
+required for generation. Canonical `data/instances/` files are not changed.
+
+### Acquire the source files
+
+The following public BTS ZIP is the September 2025 Reporting Carrier On-Time
+Performance monthly extract. Its CSV includes all carriers; the generator
+selects Southwest (`WN`). The OpenFlights airport database supplies IANA
+timezone names, not fixed UTC offsets. Alternatively supply a CSV with header
+`iata,timezone` containing the required airport mappings.
+
+```powershell
+$cache = 'results\tables\bts_sources_202509'
+New-Item -ItemType Directory -Force $cache | Out-Null
+curl.exe --fail --location --output "$cache\On_Time_Reporting_Carrier_On_Time_Performance_1987_present_2025_9.zip" 'https://transtats.bts.gov/PREZIP/On_Time_Reporting_Carrier_On_Time_Performance_1987_present_2025_9.zip'
+if ($LASTEXITCODE -ne 0) { throw 'BTS download failed' }
+curl.exe --fail --location --output "$cache\airports.dat" 'https://raw.githubusercontent.com/jpatokal/openflights/master/data/airports.dat'
+if ($LASTEXITCODE -ne 0) { throw 'Airport timezone download failed' }
+```
+
+Keep these files for offline reruns. The generator hashes both inputs and
+records the source CSV member, physical CSV row numbers, timezone mapping,
+generator hash and runtime versions. The large `bts_sources_*` and
+`bts_benchmark_*` output directories are git-ignored; retain them separately
+for a future versioned data release. OpenFlights is attributed under
+[ODbL 1.0 / Database Contents License](https://openflights.org/data.php#license).
+Preserve attribution and comply with those terms before publicly distributing
+the source mapping or a derived database. No public deposit is made by this CLI.
+
+### Generate the full table workload
+
+```powershell
+.\.venv\Scripts\python.exe tests\generate_bts_benchmark.py `
+  --bts results\tables\bts_sources_202509\On_Time_Reporting_Carrier_On_Time_Performance_1987_present_2025_9.zip `
+  --airport-timezones results\tables\bts_sources_202509\airports.dat `
+  --carrier WN --start-date 2025-09-01 --full `
+  --output-dir results\tables\bts_benchmark_202509
+if ($LASTEXITCODE -ne 0) { throw 'Benchmark generation failed' }
+
+.\.venv\Scripts\python.exe -m pytest -q tests\test_bts_benchmark.py
+```
+
+`--quick` restricts **all** tables to P in {10,20}, H in {7,15}; maintenance
+tables therefore use H=15 only. `--replicates 1` provides a small smoke run.
+Always use a fresh output directory: existing directories are rejected. The
+completion manifest is written last; a directory without it is incomplete.
+
+The full default uses ten samples per size/density cell:
+
+| Table | Fleet / horizon grid | Unique timetable inputs | Planned solver calls |
+|---|---|---:|---:|
+| 5 | P=10,20,30,40; H=7,15,21,30; requested density 0.95 | 160 | 320 (presolve off/on) |
+| 6 | Same P/H; density 1 | 160 | 320 (presolve off/on) |
+| 10 | Same P; H=15,21,30; density 1 | 120 reused from Table 6 | 240 (dmax/Tmax=4/64 and 5/72) |
+| 11 | Same P/H as Table 10 | Same 120 reused | 120 (dmax=4, nu=14 landings) |
+
+There are **320 distinct input files and 1,000 planned calls**, not 1,000
+independent observations. The quick workload has 80 files and 220 planned calls.
+The original article's prose mentions 400 basic instances, but its printed
+Tables 5/6 give 2 densities x 4 fleets x 4 horizons x 10 = 320. This generator
+follows the printed rows; it does not invent the unspecified extra 80.
+Maintenance rows follow the printed H=15,21,30 grid, not the prose's extra H=7.
+
+### Sampling and explicit departures from the original data
+
+1. Read one complete monthly CSV/ZIP, selecting the carrier and consecutive
+   dates starting at `--start-date`. Cancelled/diverted flights and missing
+   schedule fields are counted and excluded. This is retrospective filtering,
+   not a claim of a prospective demand forecast. Missing dates, duplicate
+   scheduled flights, absent timezones and inconsistent times fail explicitly.
+2. Convert scheduled departure to UTC using the origin's IANA zone. Add
+   `CRSElapsedTime` to obtain arrival, and cross-check destination-local
+   `CRSArrTime`. Handle 2400 and midnight rollover; reject ambiguous/nonexistent
+   DST times instead of guessing. Actual departure/arrival times, tail numbers
+   and delays are not used to construct the schedule.
+3. For each H, keep complete flights inside [0,H*1440), with day 1 starting at
+   UTC midnight. Flights crossing either boundary are excluded, not shortened.
+   Only rows in the selected local-date window are available: this is a
+   truncated source sample, not proof of complete carrier coverage at the UTC
+   boundary. `source_audit.json` records the filtering counts.
+4. Construct an exact minimum path cover using airport/time compatibility and
+   `--min-turn 30`. At each airport the predecessor neighborhoods are nested
+   by time, allowing earliest-available matching in O(F log F), equivalent in
+   cardinality to bipartite maximum matching. Tests compare against an
+   independent SciPy maximum-matching implementation.
+5. Sample P distinct minimum-cover rotations, then floor(density*P) of them
+   whose flights form the instance (Khaled Section 4.1, steps b/c). Retain
+   initial positions for all P aircraft, including idle ones. These positions
+   are **inferred path starts**, not known airline initial positions. The fleet
+   is assumed homogeneous, with no ferrying or type restrictions.
+6. Recompute the selected set's minimum fleet and independently replay its
+   complete routing assignment. Reject repeated timetables within a cell;
+   randomizing costs alone is not counted as a new input.
+
+The requested floor policy yields actual densities **0.90, 0.95, 28/30,
+0.95** at P=10,20,30,40 for Table 5. Density-1 cases have minimum fleet exactly
+P. Both requested and achieved values are stored; never label all Table 5
+cases as exactly 95%. Seeds reuse the unchanged `stable_seed` function.
+
+Assignment costs are synthetic uniform integers 1000..9000 (below the model's
+forbidden-arc cutoff). The busiest max(1,floor(number_of_airports/4)) airports
+are maintenance stations, ranked by takeoffs plus landings with lexical ties.
+Station quota (default 2), A duration (60 minutes), zero initial exposure and
+uniform station/day/aircraft maintenance costs (100..500) are assumptions,
+not BTS observations. `--station-capacity` and `--check-duration` expose these
+assumptions. Other maintenance types are disabled in the workload specs.
+
+The current schema uses arrival-minus-departure for exposure, so these cases
+measure **scheduled block minutes, not airborne hours**. No published flight
+counts, cost values, optimal objectives or run times are imposed on BTS data.
+Samples share a source-month cluster and can overlap; use additional separately
+generated months for source-level generalization, not repeats of this month.
+
+### Outputs and runner limitations
+
+- `instances/*.json`: model-schema timetables, aligned source record IDs,
+  routing certificates and synthetic maintenance inputs.
+- `source_flights.csv`: normalized schedule with traceability to original CSV
+  rows; `source_audit.json`: input hashes and exclusion counts.
+- `table5_cases.csv`, `table6_cases.csv`, `table10_cases.csv`, `table11_cases.csv`:
+  four workload tables with explicit variants, input hashes and shared-source
+  clusters. Required result columns are present but empty; status is `NOT_RUN`.
+- `manifest.json`: completed inventory, hashes, per-table counts and assumptions.
+
+**These are test inputs and execution specifications, not computational
+results.** Tables 5/6 can use the routing model with maintenance disabled.
+Tables 10/11 require a runner that applies the CSV's A-only limits and synthetic
+maintenance costs and validates overnight execution. The reusable JSON template
+has A=64*60 minutes; Table 10's 72-hour variant requires an explicit override.
+Table 11 must replace the hour resource by landing counts, not reinterpret 14
+as hours. The current `src/model.py` does not implement landing-count rows or
+consume the generated station/day/aircraft maintenance costs. Consequently
+the maintenance workloads mark `current_runner_supports_all_requirements=False`.
+Do not use `experiments/reproduce_tables.py` for them: it generates its own
+synthetic data and ignores several table-specific settings.
+
+Routing replay does **not** certify maintenance feasibility. Keep infeasible,
+unsupported and time-limited maintenance outcomes when the runner is added;
+do not alter the data until all cases solve. No existing manuscript result,
+reference CSV or archived release is replaced by this generator.

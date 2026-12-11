@@ -2,6 +2,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
@@ -9,6 +11,158 @@ from model import MILP_Sheduler, Scheduler
 
 
 SOURCE = ROOT / "data" / "feasible_family_smoke" / "A" / "DataCplex_density=0.5_p=4_h=7_test_0.json"
+
+
+def test_minute_calendar_thresholds_force_due_checks(tmp_path):
+    day = 1440
+    data = {
+        "Flights": [[i, "M", "M", 100, 200] for i in range(3)],
+        "Aircrafts": [0, 1, 2],
+        "AIRCRAFT_INIT_POS": {str(i): "M" for i in range(3)},
+        "Cost_Matrix": [[1 if i == j else 10000 for j in range(3)] for i in range(3)],
+        "Maintenance_Thresholds": {"A": 27000, "B": 210 * day,
+                                   "C": 600 * day, "D": 2880 * day},
+        "Maintenance_Durations": {"A": 360, "B": 2 * day,
+                                  "C": 10 * day, "D": 30 * day},
+        "Station_Capacity": {"M": 3},
+        "Initial_Checks": {
+            "A": {"0": 0, "1": 0, "2": 0},
+            "B": {"0": 206 * day, "1": 0, "2": 0},
+            "C": {"0": 0, "1": 596 * day, "2": 0},
+            "D": {"0": 0, "1": 0, "2": 2876 * day},
+        },
+        "Maintenance_Basis": {"A": "flight", "B": "calendar",
+                              "C": "calendar", "D": "calendar"},
+        "Units": {"Maintenance_Thresholds": "minutes", "Initial_Checks": "minutes"},
+        "Parameters": {"Target_Horizon_Days": 7},
+    }
+    path = tmp_path / "calendar_minutes.json"
+    path.write_text(json.dumps(data))
+    scheduler = MILP_Sheduler(str(path))
+    model = scheduler.build_model(allow_checks_beyond_horizon=True)
+    assert scheduler.check_days == {"A": None, "B": 210, "C": 600, "D": 2880}
+    assert len(model.c12b) == 3
+    assert any("z[0,0,2,B]" in str(row.expr) and "x[0,0]" in str(row.expr)
+               for row in model.c9.values())
+    scheduler.print_report = lambda out_path=None, summary=None: None
+    summary = scheduler.solve(solver_name="highs", time_limit=30, warm_start=False)
+    assert summary["solution_loaded"]
+    checks = {(event["aircraft"], event["check"]) for event in scheduler.get_events()
+              if event["type"] == "MAINT"}
+    assert checks == {(0, "B"), (1, "C"), (2, "D")}
+
+
+def test_legacy_thresholds_remain_mixed_units():
+    scheduler = MILP_Sheduler(str(SOURCE))
+    assert scheduler.check_days["B"] is None
+    assert scheduler.check_days["C"] == scheduler.data["Maintenance_Thresholds"]["C"]
+
+
+def test_unknown_maintenance_basis_is_rejected(tmp_path):
+    data = json.loads(SOURCE.read_text())
+    data["Maintenance_Basis"] = {"B": "cycles"}
+    path = tmp_path / "bad_basis.json"
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="basis"):
+        MILP_Sheduler(str(path))
+
+
+def test_calendar_deadline_on_final_day_is_enforced(tmp_path):
+    data = json.loads(SOURCE.read_text())
+    data["Maintenance_Basis"] = {"B": "calendar"}
+    data["Parameters"] = {"Target_Horizon_Days": 7, "Threshold_Units": "minutes"}
+    data["Maintenance_Thresholds"]["B"] = 210 * 1440
+    data["Initial_Checks"]["B"] = {str(j): 0 for j in data["Aircrafts"]}
+    data["Initial_Checks"]["B"][str(data["Aircrafts"][0])] = 203 * 1440
+    path = tmp_path / "final_day.json"
+    path.write_text(json.dumps(data))
+    scheduler = MILP_Sheduler(str(path), enabled_checks=["B"])
+    model = scheduler.build_model()
+    assert len(model.c12b) == 1
+    assert f"mega[{data['Aircrafts'][0]},7,B]" in str(model.c12b[1].expr)
+
+
+@pytest.mark.parametrize("check", ["B", "C", "D"])
+def test_heuristic_recognizes_calendar_minute_deadline(tmp_path, check):
+    day = 1440
+    data = {
+        "Flights": [[0, "M", "M", 100, 200], [1, "M", "M", 5 * day, 5 * day + 100]],
+        "Aircrafts": [0],
+        "AIRCRAFT_INIT_POS": {"0": "M"},
+        "Cost_Matrix": [[1], [1]],
+        "Maintenance_Thresholds": {"A": 100000, "B": 100 * day,
+                                   "C": 100 * day, "D": 100 * day},
+        "Maintenance_Durations": {c: 60 for c in "ABCD"},
+        "Station_Capacity": {"M": 1},
+        "Initial_Checks": {c: {"0": 0} for c in "ABCD"},
+        "Maintenance_Basis": {"A": "flight", "B": "calendar",
+                              "C": "calendar", "D": "calendar"},
+        "Units": {"Maintenance_Thresholds": "minutes", "Initial_Checks": "minutes"},
+    }
+    data["Maintenance_Thresholds"][check] = 10 * day
+    data["Initial_Checks"][check]["0"] = 6 * day
+    path = tmp_path / "heuristic_calendar.json"
+    path.write_text(json.dumps(data))
+    result = Scheduler(str(path), allow_ferry=False).get_timeline(0, [0, 1])
+    assert result is not None
+    assert [event["check"] for event in result["events"] if event["kind"] == "MAINT"] == [check]
+
+
+def test_due_multiday_check_blocks_subsequent_flights(tmp_path):
+    day = 1440
+    data = {
+        "Flights": [[0, "M", "M", 100, 200], [1, "M", "M", 2 * day + 100, 2 * day + 200]],
+        "Aircrafts": [0],
+        "AIRCRAFT_INIT_POS": {"0": "M"},
+        "Cost_Matrix": [[1], [1]],
+        "Maintenance_Thresholds": {"A": 100000, "B": 10 * day,
+                                   "C": 100 * day, "D": 100 * day},
+        "Maintenance_Durations": {"A": 60, "B": 2 * day, "C": day, "D": day},
+        "Station_Capacity": {"M": 1},
+        "Initial_Checks": {c: {"0": 8 * day if c == "B" else 0} for c in "ABCD"},
+        "Maintenance_Basis": {"A": "flight", "B": "calendar",
+                              "C": "calendar", "D": "calendar"},
+        "Units": {"Maintenance_Thresholds": "minutes", "Initial_Checks": "minutes"},
+        "Parameters": {"Target_Horizon_Days": 4},
+    }
+    path = tmp_path / "overlap.json"
+    path.write_text(json.dumps(data))
+    scheduler = MILP_Sheduler(str(path), enabled_checks=["B"])
+    scheduler.build_model(allow_checks_beyond_horizon=True)
+    scheduler.print_report = lambda out_path=None, summary=None: None
+    result = scheduler.solve(solver_name="highs", time_limit=30, warm_start=False)
+    assert result["status"] == "infeasible"
+    assert not result["solution_loaded"]
+
+
+def test_deferred_check_can_remain_active_without_later_triggers(tmp_path):
+    day = 1440
+    data = {
+        "Flights": [[0, "M", "M", 100, 200]],
+        "Aircrafts": [0],
+        "AIRCRAFT_INIT_POS": {"0": "M"},
+        "Cost_Matrix": [[1]],
+        "Maintenance_Thresholds": {"A": 100000, "B": 10 * day,
+                                   "C": 100 * day, "D": 100 * day},
+        "Maintenance_Durations": {"A": 60, "B": 2 * day, "C": day, "D": day},
+        "Station_Capacity": {"M": 1},
+        "Initial_Checks": {c: {"0": 8 * day if c == "B" else 0} for c in "ABCD"},
+        "Maintenance_Basis": {"A": "flight", "B": "calendar",
+                              "C": "calendar", "D": "calendar"},
+        "Units": {"Maintenance_Thresholds": "minutes", "Initial_Checks": "minutes"},
+        "Parameters": {"Target_Horizon_Days": 4},
+    }
+    path = tmp_path / "deferred.json"
+    path.write_text(json.dumps(data))
+    scheduler = MILP_Sheduler(str(path), enabled_checks=["B"])
+    model = scheduler.build_model(allow_checks_beyond_horizon=True)
+    assert (0, 0, 3, "B") not in model.Z
+    assert model.y[0, 3, "B"].ub == 1
+    model.maintenance_start[0, 2, "B"].fix(1)
+    scheduler.print_report = lambda out_path=None, summary=None: None
+    result = scheduler.solve(solver_name="highs", time_limit=30, warm_start=False)
+    assert result["solution_loaded"]
+    assert model.y[0, 3, "B"].value > 0.5
 
 
 def test_memory_efficient_formulation_is_default(tmp_path):

@@ -42,6 +42,33 @@ except ImportError:
 # Objective: flight cost + this cost per minute a check is done before it is due.
 DEFAULT_EARLY_CHECK_PENALTY = 5.0
 
+
+def _maintenance_config(data):
+    """Return maintenance bases and thresholds in minutes, honoring metadata."""
+    checks = ('A', 'B', 'C', 'D')
+    basis = {'A': 'flight', 'B': 'flight', 'C': 'calendar', 'D': 'calendar'}
+    basis.update(data.get('Maintenance_Basis', {}))
+    for check in checks:
+        if basis[check] not in ('flight', 'calendar'):
+            raise ValueError(f"Unsupported maintenance basis for {check}: {basis[check]!r}")
+    units = data.get('Units', {}).get('Maintenance_Thresholds')
+    parameter_units = data.get('Parameters', {}).get('Threshold_Units')
+    if units is not None and parameter_units is not None and units != parameter_units:
+        raise ValueError("Conflicting maintenance threshold units")
+    units = units if units is not None else parameter_units
+    if units is not None and units not in ('minutes', 'days'):
+        raise ValueError(f"Unsupported maintenance threshold units: {units!r}")
+    thresholds = {}
+    for check in checks:
+        amount = float(data['Maintenance_Thresholds'][check])
+        if not math.isfinite(amount) or amount <= 0:
+            raise ValueError(f"Maintenance threshold for {check} must be positive")
+        # Without metadata, retain the original mixed-unit instance format.
+        in_days = units == 'days' or (units is None and check in ('C', 'D'))
+        thresholds[check] = amount * 1440.0 if in_days else amount
+    return basis, thresholds
+
+
 # ----------------------------
 # CORE SCHEDULER ENGINE
 # ----------------------------
@@ -49,9 +76,8 @@ DEFAULT_EARLY_CHECK_PENALTY = 5.0
 class Scheduler:
     """Greedy + insertion heuristic scheduler.
 
-    Threshold units (stored in JSON exactly as follows):
-      A, B  -> minutes of accumulated flight time
-      C, D  -> calendar days since last check
+    Metadata can declare the maintenance basis and threshold units. Without
+    metadata, A/B use flight minutes and C/D use calendar days.
 
     Durations (Maintenance_Durations) are always in minutes.
 
@@ -79,15 +105,23 @@ class Scheduler:
         self.aircrafts   = self.data['Aircrafts']
         self.init_pos    = self.data['AIRCRAFT_INIT_POS']
         self.init_checks = self.data['Initial_Checks']
+        self.maintenance_basis, thresholds = _maintenance_config(self.data)
+        self._explicit_maintenance_metadata = (
+            'Maintenance_Basis' in self.data
+            or 'Maintenance_Thresholds' in self.data.get('Units', {})
+            or 'Threshold_Units' in self.data.get('Parameters', {})
+        )
+        if (self.maintenance_basis['A'] != 'flight'
+                or any(self.maintenance_basis[c] != 'calendar' for c in ('C', 'D'))):
+            raise ValueError("The heuristic requires flight-based A and calendar-based C/D checks")
 
-        # A/B thresholds in MINUTES; C/D thresholds in DAYS
         self.thresh_ab = {
-            'A': float(self.data['Maintenance_Thresholds']['A']),
-            'B': float(self.data['Maintenance_Thresholds']['B']),
+            'A': thresholds['A'],
+            'B': thresholds['B'],
         }
         self.thresh_cd = {
-            'C': float(self.data['Maintenance_Thresholds']['C']),
-            'D': float(self.data['Maintenance_Thresholds']['D']),
+            'C': thresholds['C'] / 1440.0,
+            'D': thresholds['D'] / 1440.0,
         }
         # Durations always in minutes
         self.durations   = {k: float(v) for k, v in self.data['Maintenance_Durations'].items()}
@@ -141,12 +175,23 @@ class Scheduler:
         """Return (a_min, b_min, c_days, d_days) for aircraft aid."""
         sid = str(aid)
         ic  = self.init_checks
-        # A/B: accumulated flight minutes since last check
+        # A is flight minutes; B is flight or calendar minutes.
         a = float(ic.get('A', {}).get(sid, 0))
         b = float(ic.get('B', {}).get(sid, 0))
-        # C/D: calendar days elapsed since last check
+        initial_units = self.data.get('Units', {}).get('Initial_Checks')
+        if initial_units not in (None, 'minutes', 'days'):
+            raise ValueError(f"Unsupported initial check units: {initial_units!r}")
+        if initial_units == 'days':
+            a *= 1440.0
+            b *= 1440.0
+        # Legacy heuristic inputs use calendar days for C/D.
         c = float(ic.get('C_Days', ic.get('C', {})).get(sid, 0))
         d = float(ic.get('D_Days', ic.get('D', {})).get(sid, 0))
+        if self.data.get('Units', {}).get('Initial_Checks') == 'minutes':
+            if 'C_Days' not in ic:
+                c /= 1440.0
+            if 'D_Days' not in ic:
+                d /= 1440.0
         return a, b, c, d
 
     def _flight_cost(self, fid, aid):
@@ -212,12 +257,15 @@ class Scheduler:
 
             # ── 2. Maintenance check (before departing this flight) ───────
             days_now = curr_time / 1440.0
-            # D then C (day-based); B then A (flight-hour-based)
+            # D then C (day-based); B then A.
             # Priority: heaviest check wins so hierarchy reset is maximal
+            calendar_days = (fl['arr'] / 1440.0
+                             if self._explicit_maintenance_metadata else days_now)
             needed = None
-            if   d_off + days_now >= self.thresh_cd['D']:          needed = 'D'
-            elif c_off + days_now >= self.thresh_cd['C']:          needed = 'C'
-            elif b + fl['dur']    >= self.thresh_ab['B']:          needed = 'B'
+            if   d_off + calendar_days >= self.thresh_cd['D']:     needed = 'D'
+            elif c_off + calendar_days >= self.thresh_cd['C']:     needed = 'C'
+            elif (b + (fl['arr'] if self.maintenance_basis['B'] == 'calendar'
+                       else fl['dur'])) >= self.thresh_ab['B']:     needed = 'B'
             elif a + fl['dur']    >= self.thresh_ab['A']:          needed = 'A'
 
             if needed:
@@ -226,7 +274,9 @@ class Scheduler:
                 if self.station_cap.get(fl['orig'], 0) == 0:         return None
 
                 if needed in self.thresh_ab:
-                    counter = a if needed == 'A' else b
+                    counter = (a if needed == 'A' else b + (
+                        curr_time if self.maintenance_basis['B'] == 'calendar' else 0
+                    ))
                     limit = self.thresh_ab[needed]
                 else:
                     offset = d_off if needed == 'D' else c_off
@@ -247,6 +297,8 @@ class Scheduler:
                 na, nb, nc, nd = self._reset_counters(needed, a, b, c_off, curr_time)
                 if na is not None: a     = na
                 if nb is not None: b     = nb
+                if nb is not None and self.maintenance_basis['B'] == 'calendar':
+                    b = -curr_time
                 if nc is not None: c_off = nc
                 if nd is not None: d_off = nd
 
@@ -258,7 +310,8 @@ class Scheduler:
             days_dep = fl['dep'] / 1440.0
             snap = {
                 'rem_a':  self.thresh_ab['A'] - a,          # minutes remaining
-                'rem_b':  self.thresh_ab['B'] - b,
+                'rem_b':  self.thresh_ab['B'] - b - (
+                    fl['dep'] if self.maintenance_basis['B'] == 'calendar' else 0),
                 'rem_c':  self.thresh_cd['C'] - (c_off + days_dep),  # days remaining
                 'rem_d':  self.thresh_cd['D'] - (d_off + days_dep),
             }
@@ -275,7 +328,8 @@ class Scheduler:
             curr_apt   = fl['dest']
             # Accumulate flight minutes for A & B counters
             a          += fl['dur']
-            b          += fl['dur']
+            if self.maintenance_basis['B'] == 'flight':
+                b += fl['dur']
             total_cost += self._flight_cost(fid, aid)
 
         return {'events': events, 'cost': total_cost}
@@ -639,7 +693,9 @@ class MILP_Sheduler:
     AIRCRAFT_INIT_POS : {str(aid): airport}
     Initial_Checks    : {check_key: {str(aid): elapsed_minutes}}
                         check_key ∈ {'A','B','C','D'}
-    Maintenance_Thresholds : {'A': min, 'B': min, 'C': days, 'D': days}
+    Maintenance_Thresholds : minutes or days as declared by metadata;
+                             legacy inputs use A/B minutes and C/D days
+    Maintenance_Basis : optional mapping of check type to 'flight' or 'calendar'
     Maintenance_Durations  : {'A': min, 'B': min, 'C': min, 'D': min}
     Station_Capacity  : {airport: capacity}
     Cost_Matrix       : [[cost per (fid-1, aid_index)]]
@@ -706,6 +762,11 @@ class MILP_Sheduler:
         with open(data_path) as f:
             raw = json.load(f)
         self.data = raw
+        self._explicit_maintenance_metadata = (
+            'Maintenance_Basis' in raw
+            or 'Maintenance_Thresholds' in raw.get('Units', {})
+            or 'Threshold_Units' in raw.get('Parameters', {})
+        )
 
         logger.debug(f"Loaded data from {data_path}")
         self.max_hour_check_deferral_days = parse_deferral_days(max_hour_check_deferral_days)
@@ -757,29 +818,17 @@ class MILP_Sheduler:
         logger.debug(f"Loaded station capacities: {self.station_cap}")
 
         # ── Thresholds & durations ───────────────────────────────────────────
-        thresh = raw['Maintenance_Thresholds']  # A/B in minutes, C/D in days
+        self.maintenance_basis, thresholds = _maintenance_config(raw)
+        thresh = raw['Maintenance_Thresholds']
         durs   = raw['Maintenance_Durations']   # all in minutes
         logger.debug(f"Loaded maintenance thresholds: {thresh}:{durs}")
 
-        # Hours thresholds used in cumulative flight-hour constraints
-        # A/B stored as minutes -> convert; C/D stored as days -> ×24
-        self.check_hrs = {
-            'A': thresh['A'] / 60.0,
-            'B': thresh['B'] / 60.0,
-            'C': thresh['C'] * 24.0,
-            'D': thresh['D'] * 24.0,
-        }
+        self.check_hrs = {c: thresholds[c] / 60.0 for c in type(self).CHECK_LIST}
         logger.debug(f"Converted check hour thresholds: {self.check_hrs}")
-        # Day-interval thresholds for spacing constraints.
-        # A and B thresholds are in flight-minutes (not calendar days);
-        # their spacing is handled by C13 (hour accumulation), NOT C12.
-        # C and D are already in calendar days.
-        # Use None to mark check types with no calendar-day spacing constraint.
         self.check_days = {
-            'A': None,          # flight-hour based -> no calendar-day spacing
-            'B': None,    # flight-hour based -> no calendar-day spacing
-            'C': int(thresh['C']),
-            'D': int(thresh['D']),
+            c: thresholds[c] / self.DAY_SHIFT
+            if self.maintenance_basis[c] == 'calendar' else None
+            for c in type(self).CHECK_LIST
         }
         self.check_dur     = {k: float(durs[k]) for k in self.CHECK_LIST}  # minutes
         logger.debug(f"Loaded check durations (minutes): {self.check_dur}")
@@ -790,27 +839,17 @@ class MILP_Sheduler:
         # JSON may use 'A','B' (minutes) and 'C','D' or 'C_Days','D_Days' (days)
         init_ck = raw.get('Initial_Checks', {})
         self.init_check_hrs = {}
+        initial_units = raw.get('Units', {}).get('Initial_Checks', 'minutes')
+        if initial_units not in ('minutes', 'days'):
+            raise ValueError(f"Unsupported initial check units: {initial_units!r}")
         for ck in self.CHECK_LIST:
-            if ck in ('C', 'D'):
-                # Prefer C_Days / D_Days key (values in days); fall back to C/D (minutes)
-                day_key = f'{ck}_Days'
-                if day_key in init_ck:
-                    # values are in days -> convert to hours
-                    self.init_check_hrs[ck] = {
-                        aid: float(init_ck[day_key].get(str(aid), 0)) * 24.0
-                        for aid in self.aircraft_ids
-                    }
-                else:
-                    # values are in minutes -> convert to hours
-                    self.init_check_hrs[ck] = {
-                        aid: float(init_ck.get(ck, {}).get(str(aid), 0)) / 60.0
-                        for aid in self.aircraft_ids
-                    }
-            else:  # A, B  — always in minutes in both file formats
-                self.init_check_hrs[ck] = {
-                    aid: float(init_ck.get(ck, {}).get(str(aid), 0)) / 60.0
-                    for aid in self.aircraft_ids
-                }
+            day_key = f'{ck}_Days'
+            use_days = day_key in init_ck or initial_units == 'days'
+            values = init_ck.get(day_key, {}) if day_key in init_ck else init_ck.get(ck, {})
+            self.init_check_hrs[ck] = {
+                aid: float(values.get(str(aid), 0)) * (24.0 if use_days else 1 / 60.0)
+                for aid in self.aircraft_ids
+            }
         logger.debug(f"Loaded initial check hours: {self.init_check_hrs}")
 
         # ── Cost matrix ───────────────────────────────────────────────────────
@@ -908,8 +947,8 @@ class MILP_Sheduler:
             return
 
         # Sparse z-domain cache.
-        # A/B checks may start on any day from the trigger flight's arrival day
-        # through the end of the horizon. C/D checks only need the consecutive
+        # Flight-based checks may be deferred after a trigger flight.
+        # Calendar-based checks only need the consecutive
         # days they occupy; the old model created the full horizon and then
         # forced most of those variables to zero.
         self.z_days_by_flight_check = {}
@@ -1273,7 +1312,11 @@ class MILP_Sheduler:
                 m,
                 strong_conflicts=use_strong_maint_conflicts,
             )
-            self._add_c9_maint_assignment(m, strong_link=use_strong_maint_link)
+            if self._explicit_maintenance_metadata:
+                self._add_maintenance_interval_conflicts(m)
+            self._add_c9_maint_assignment(
+                m, strong_link=use_strong_maint_link or self._explicit_maintenance_metadata
+            )
             if use_capacity:
                 self._add_c10_capacity(m)
             self._add_c11_maint_link(m)
@@ -1285,7 +1328,7 @@ class MILP_Sheduler:
                 self._add_c14b_check_duration(m)
             if use_day_spacing:
                 self._add_c12_day_spacing(m)
-                self._add_c12b_initial_days(m)   # enforce first C/D check within remaining-days window
+                self._add_c12b_initial_days(m)
             if use_existing_hrs:
                 self._add_c13b_existing_hrs(m)
             self._add_c13_hr_accumulation(
@@ -1367,6 +1410,14 @@ class MILP_Sheduler:
                 possible_y = {
                     (aircraft, day, check_type)
                     for _, aircraft, day, check_type in m.Z
+                }
+
+            if self.allow_checks_beyond_horizon:
+                possible_y |= {
+                    (aircraft, occupied_day, check)
+                    for aircraft, day, check in possible_y
+                    for occupied_day in self.days
+                    if day <= occupied_day < day + max(1, self.check_dur_days[check])
                 }
 
             def _state_bounds(_m, aircraft, day, check_type):
@@ -1455,10 +1506,10 @@ class MILP_Sheduler:
 
         Early minutes of a check are ``threshold - counter`` at the check. A
         continuous ``counter`` variable is pushed to the elapsed amount since
-        the latest reset by the objective. A/B counters are flight minutes
+        the latest reset by the objective. Flight-based counters are minutes
         measured exactly through the trigger flight; a reset on an earlier
-        day counts only the flights flown after that day's check. C/D
-        counters are calendar minutes at day granularity.
+        day counts only the flights flown after that day's check. Calendar
+        counters are measured in minutes at day granularity.
         """
         m.early_rows = ConstraintList()
         days = sorted(self.days)
@@ -1881,6 +1932,36 @@ class MILP_Sheduler:
                                     <= len(escape) * (1 - m.z[i, j, d, c])
                                 )
 
+    def _add_maintenance_interval_conflicts(self, m):
+        """Block flights during the trigger-to-check wait and full check."""
+        m.c_maintenance_intervals = ConstraintList()
+        conflicts = {}
+        for i in self.maint_flight_ids:
+            arrival = self.flight_data[i]['arrivalTime']
+            for c in self.CHECK_LIST:
+                for d in self._z_days_for(i, c):
+                    start = max(arrival, (d - 1) * self.DAY_SHIFT)
+                    end = start + self.check_dur[c]
+                    conflicts[i, d, c] = tuple(
+                        flight for flight in self.flight_ids
+                        if self.flight_data[flight]['departureTime'] < end
+                        and self.flight_data[flight]['arrivalTime'] > arrival
+                    )
+        for i in self.maint_flight_ids:
+            for j in self._x_aircrafts_for_flight(i):
+                for c in self.CHECK_LIST:
+                    for d in self._z_days_for(i, c):
+                        index = (i, j, d, c)
+                        if index not in (m.W if self.use_global_maint_trigger else m.Z):
+                            continue
+                        flights = [f for f in conflicts[i, d, c] if self._x_has_arc(f, j)]
+                        if flights:
+                            trigger = m.w[index] if self.use_global_maint_trigger else m.z[index]
+                            m.c_maintenance_intervals.add(
+                                sum(m.x[f, j] for f in flights)
+                                <= len(flights) * (1 - trigger)
+                            )
+
     # ------------------------------------------------------------------
     # Constraint C9 – z[i,j,d,c] can only be 1 if x[i,j]=1
     # (maintenance triggered by a flight requires that flight is assigned)
@@ -2090,18 +2171,18 @@ class MILP_Sheduler:
     def _add_c12_day_spacing(self, m):
         """Sliding-window day-spacing: within every window of `ival` consecutive
         days at least one maintenance check of type c must be scheduled.
-        Only applies to check types with a calendar-day interval (C, D).
-        A and B checks are regulated by flight-hour accumulation (C13), not
-        calendar-day spacing, so they are skipped here.
+        Only applies to calendar-based check types; flight-based types are
+        regulated by C13 instead.
         Also skips check types whose interval exceeds the planning horizon
         (the constraint would be trivially inactive)."""
         m.c12 = ConstraintList()
         days = sorted(self.days)
         n    = len(days)
-        for c in self.CHECK_LIST:  # Only C/D have calendar-day intervals; A/B are flight-hour types
-            ival = self.check_days[c]
-            if ival is None:        # flight-hour threshold type: skip
+        for c in self.CHECK_LIST:
+            interval = self.check_days[c]
+            if interval is None:
                 continue
+            ival = max(1, math.ceil(interval))
             if ival >= n:           # interval >= horizon: window never filled, skip
                  continue
             for j in m.P:
@@ -2111,16 +2192,16 @@ class MILP_Sheduler:
                     )
 
     def _add_c12b_initial_days(self, m):
-        """C12b: enforce the *first* C/D calendar-day check within the planning
+        """C12b: enforce the *first* calendar-day check within the planning
         horizon when the aircraft's initial elapsed days are close to (or exceed)
         the threshold.
 
         Logic for each aircraft j and calendar-day check type c:
           remaining = thresh_days - init_elapsed_days
           • remaining <= 0  → already overdue: force a check on day 1
-          • 0 < remaining < horizon_length  → force ≥1 check in
+          • 0 < remaining <= horizon_length  → force ≥1 check in
             days [days[0] .. first day ≥ remaining]
-          • remaining >= horizon_length  → C12 (sliding window) is not
+          • remaining > horizon_length  → C12 (sliding window) is not
             triggered AND the check need not occur in this horizon → skip
 
         This complements _add_c12_day_spacing, which is skipped entirely
@@ -2131,7 +2212,7 @@ class MILP_Sheduler:
         n    = len(days)
         for c in self.CHECK_LIST:
             thresh_days = self.check_days[c]
-            if thresh_days is None:       # A/B: flight-hour type, handled by C13b
+            if thresh_days is None:
                 continue
             for j in m.P:
                 # init_check_hrs stores hours (converted from days×24 at load time)
@@ -2140,7 +2221,7 @@ class MILP_Sheduler:
                 if remaining <= 0:
                     # Already overdue – force a check on the very first horizon day
                     m.c12b.add(m.mega[j, days[0], c] >= 1)
-                elif remaining < n:
+                elif remaining <= n:
                     # Deadline falls within the horizon.
                     # Collect all horizon days on or before the deadline.
                     cutoff = int(math.ceil(remaining))
@@ -2149,7 +2230,7 @@ class MILP_Sheduler:
                         m.c12b.add(
                             sum(m.mega[j, d, c] for d in window) >= 1
                         )
-                # else: remaining >= n → deadline beyond horizon, no constraint needed
+                # else: remaining > n → deadline beyond horizon, no constraint needed
 
     def _add_c12_day_spacing_days(self, m):
         """Deprecated placeholder retained for compatibility with older callers.
@@ -2184,13 +2265,10 @@ class MILP_Sheduler:
         days  = sorted(self.days)
         n     = len(days)
         for c in self.CHECK_LIST:
-            # C13 enforces flight-hour accumulation between checks.
-            # A/B thresholds are in flight-minutes; C/D thresholds are calendar
-            # days (handled by C12), so skip C/D here to avoid trivial constraints.
-            if self.check_days[c] is not None:   # C/D: calendar-day type -> skip
+            # Calendar-based checks are handled by C12.
+            if self.check_days[c] is not None:
                 continue
-            hr_limit  = self.check_hrs[c]   # hours (A/B only)
-            # For A/B check_days is None; enforce over the full horizon.
+            hr_limit  = self.check_hrs[c]
             for j in m.P:
                 for si in range(n - 1):
                     for ei in range(si + 2, n):
@@ -2243,13 +2321,12 @@ class MILP_Sheduler:
 
     def _add_c13b_existing_hrs(self, m):
         """C13b: account for hours accumulated since last check BEFORE the
-        planning horizon starts.  Only applies to A/B (flight-hour types);
-        C/D are calendar-day types handled by C12."""
+        planning horizon starts. Calendar-based types are handled by C12."""
         m.c13b = ConstraintList()
         days = sorted(self.days)
         n    = len(days)
         for c in self.CHECK_LIST:
-            if self.check_days[c] is not None:   # C/D: skip (calendar-day type)
+            if self.check_days[c] is not None:
                 continue
             hr_limit = self.check_hrs[c]
             for j in m.P:

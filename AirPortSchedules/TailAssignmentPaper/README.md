@@ -165,6 +165,20 @@ on a fresh machine from an archive (.zip):
 MAIN ENTRY POINTS
 --------------------------------------------------------------------------------
 
+Maintenance input metadata:
+  `Maintenance_Basis` maps each check to `flight` or `calendar`.
+  `Units.Maintenance_Thresholds` (or `Parameters.Threshold_Units`) specifies
+  `minutes` or `days`; `Units.Initial_Checks` specifies `minutes` or `days`.
+  Calendar values are converted to days for day-based constraints. Legacy
+  files without threshold metadata retain flight-minute A/B thresholds and
+  calendar-day C/D thresholds. Initial C_Days/D_Days values are always days;
+  other initial counters default to minutes in the MILP.
+  The heuristic supports flight-based A, calendar-based C/D and either basis
+  for B. Calendar deadlines in the MILP are enforced at day granularity.
+  For multi-day checks that may extend beyond the horizon, use
+  `--allow-checks-beyond-horizon`; completion beyond the horizon is not
+  validated against later flights or capacity.
+
   src/model.py  heuristic  --data FILE          Heuristic run (greedy, insertion, or greedy+insertion)
   src/model.py  milp        --data FILE          Exact MILP (requires solver)
   src/model.py  batch       --input-dir DIR      Run heuristic and/or MILP on all JSON files in DIR

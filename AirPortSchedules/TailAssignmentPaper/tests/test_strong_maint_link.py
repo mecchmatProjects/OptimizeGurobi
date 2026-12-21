@@ -165,6 +165,64 @@ def test_deferred_check_can_remain_active_without_later_triggers(tmp_path):
     assert model.y[0, 3, "B"].value > 0.5
 
 
+def _single_b_check_instance(tmp_path, duration_days, horizon_days):
+    day = 1440
+    data = {
+        "Flights": [[0, "M", "M", 100, 200]],
+        "Aircrafts": [0],
+        "AIRCRAFT_INIT_POS": {"0": "M"},
+        "Cost_Matrix": [[1]],
+        "Maintenance_Thresholds": {"A": 100000, "B": 10 * day,
+                                   "C": 100 * day, "D": 100 * day},
+        "Maintenance_Durations": {"A": 60, "B": duration_days * day, "C": day, "D": day},
+        "Station_Capacity": {"M": 1},
+        "Initial_Checks": {c: {"0": 8 * day if c == "B" else 0} for c in "ABCD"},
+        "Maintenance_Basis": {"A": "flight", "B": "calendar",
+                              "C": "calendar", "D": "calendar"},
+        "Units": {"Maintenance_Thresholds": "minutes", "Initial_Checks": "minutes"},
+        "Parameters": {"Target_Horizon_Days": horizon_days},
+    }
+    path = tmp_path / "single_b.json"
+    path.write_text(json.dumps(data))
+    return MILP_Sheduler(str(path), enabled_checks=["B"])
+
+
+def test_default_mode_multiday_check_needs_one_trigger(tmp_path):
+    scheduler = _single_b_check_instance(tmp_path, duration_days=2, horizon_days=4)
+    model = scheduler.build_model()
+    assert scheduler.use_check_start_occupancy
+    assert not scheduler.maintenance_warnings
+    scheduler.print_report = lambda out_path=None, summary=None: None
+    result = scheduler.solve(solver_name="highs", time_limit=30, warm_start=False)
+    assert result["solution_loaded"]
+    occupied = [d for d in model.D if model.y[0, d, "B"].value > 0.5]
+    assert len(occupied) == 2 and occupied[-1] <= 4
+    assert sum(v.value > 0.5 for v in model.z.values()) == 1
+
+
+def test_default_mode_reports_due_check_that_cannot_finish(tmp_path):
+    scheduler = _single_b_check_instance(tmp_path, duration_days=5, horizon_days=4)
+    scheduler.build_model()
+    assert len(scheduler.maintenance_warnings) == 1
+    assert "--allow-checks-beyond-horizon" in scheduler.maintenance_warnings[0]
+    overrun = _single_b_check_instance(tmp_path, duration_days=5, horizon_days=4)
+    overrun.build_model(allow_checks_beyond_horizon=True)
+    assert not overrun.maintenance_warnings
+
+
+def test_global_trigger_metadata_uses_single_start_and_occupancy(tmp_path):
+    scheduler = _single_b_check_instance(tmp_path, duration_days=2, horizon_days=4)
+    model = scheduler.build_model(use_global_maint_trigger=True)
+    assert scheduler.use_check_start_occupancy
+    assert len(model.c10) > 0
+    scheduler.print_report = lambda out_path=None, summary=None: None
+    result = scheduler.solve(solver_name="highs", time_limit=30, warm_start=False)
+    assert result["solution_loaded"]
+    occupied = [d for d in model.D if model.y[0, d, "B"].value > 0.5]
+    assert len(occupied) == 2 and occupied[-1] <= 4
+    assert sum(v.value > 0.5 for v in model.z.values()) == 1
+
+
 def test_memory_efficient_formulation_is_default(tmp_path):
     data = json.loads(SOURCE.read_text())
     data["Cost_Matrix"][0][0] = 10000

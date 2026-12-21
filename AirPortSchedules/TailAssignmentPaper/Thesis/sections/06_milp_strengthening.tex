@@ -73,7 +73,11 @@ For the candidate-day set $D(i,c)$, the strong-link variant adds
     \label{eq:strength_strong_link}
 \end{equation}
 This removes unsupported fractional trigger mass from the LP relaxation while
-preserving the intended integral assignment logic.
+preserving the intended integral assignment logic. For legacy inputs it is an
+optional strengthening. For instances that declare their maintenance basis it
+is always active, because the arrival-day-only link allows a deferred trigger
+from another aircraft's flight
+(Section~\ref{sec:hierarchy_declared_basis}).
 
 \subsection{Interval-specific C13 bounds}
 

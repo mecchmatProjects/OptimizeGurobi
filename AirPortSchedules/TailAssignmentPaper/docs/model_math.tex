@@ -69,8 +69,8 @@ $\tD{i}$, $\tI{i}$       & Departure / arrival time of flight $i$ (in minutes) \
 $\dt$                     & Minimum ground turn time (minutes) \\
 $c_{ij}$                  & Cost of assigning flight $i$ to aircraft $j$ \\
 $a^0_j$                   & Initial position airport of aircraft $j$ \\
-$T_{\max}^c$              & Max cumulative flight time before check $c \in \{A,B\}$ (min) \\
-$d_{\max}^c$              & Max calendar days between consecutive checks $c \in \{C,D\}$ \\
+$T_{\max}^c$              & Max cumulative flight time before flight-based check $c$ (min) \\
+$d_{\max}^c$              & Max calendar days between consecutive calendar-based checks $c$ \\
 $\delta^c$                & Duration of check $c$ (minutes) \\
 $\text{mcap}_{m,d}$       & Maintenance capacity of airport $m$ on day $d$ (aircraft/day) \\
 $\Phi^c_j$                & Pre-horizon accumulated time/days for aircraft $j$ toward check $c$ \\
@@ -211,7 +211,7 @@ maintenance airport while the aircraft waits and on the selected check day.}
   \label{eq:c11}
 \end{equation}
 
-\paragraph{C12 — Calendar-day spacing (C/D checks).}
+\paragraph{C12 — Calendar-day spacing (calendar-based checks).}
 For every window of $d_{\max}^c$ consecutive days:
 \begin{equation}
   \sum_{r = d}^{d'} \gamma_{jrc} \geq 1,
@@ -227,6 +227,89 @@ are controlled by C13/C13b rather than a calendar-spacing row.}
 flight-blocking formulation. The earlier C15 calendar-day block and a deferred-
 trigger equality block were retired because they could constrain flights or
 maintenance starts outside the selected trigger interval.}
+
+\subsection{Metadata-Aware Maintenance Inputs}
+\label{sec:metadata_maintenance}
+
+An instance declares its maintenance semantics explicitly when it contains
+\texttt{Maintenance\_Basis}, \texttt{Units.Maintenance\_Thresholds}, or
+\texttt{Parameters.Threshold\_Units}. \texttt{Maintenance\_Basis} labels each
+check as \emph{flight}-based (controlled by C13/C13b with limit $T^c_{\max}$)
+or \emph{calendar}-based (controlled by C12/C12b with limit $d^c_{\max}$).
+Calendar thresholds and initial counters given in minutes are divided by
+1440, so a calendar B check with threshold $302{,}400$ minutes has
+$d^B_{\max}=210$ days. Legacy instances without these keys keep the historical
+interpretation: A/B flight-based and C/D calendar-based.
+
+For metadata-aware instances, three changes are mandatory. They are needed
+for correctness, not optional cuts: without them the solver can return
+schedules in which an aircraft flies during its own check.
+
+\paragraph{C9 (strong) — one assigned trigger per flight and check.}
+Let $D(i,c)$ be the admissible trigger days of flight $i$ for check $c$
+(the arrival day and any deferral days). Then
+\begin{equation}
+  \sum_{d\in D(i,c)} z_{ijdc} \le x_{ij},
+  \qquad \forall i\in\F,\ j\in\P,\ c\in\C.
+  \label{eq:c9_strong}
+\end{equation}
+The legacy C9 row links only the arrival day, $z_{ij d_i c}\le x_{ij}$. A
+deferred trigger $z_{ijdc}$ with $d>d_i$ is then unrelated to $x_{ij}$, so a
+flight operated by another aircraft can start the check of aircraft $j$.
+
+\paragraph{C8 (interval) — no flights from trigger arrival to completion.}
+For a trigger $(i,d,c)$ define the start and completion times
+\begin{equation}
+  S_{idc}=\max\{\tI{i},\,1440(d-1)\},\qquad
+  E_{idc}=S_{idc}+\delta^c ,
+\end{equation}
+and the blocked flights
+$\mathcal{B}(i,d,c)=\{i'\in\F : \tD{i'}<E_{idc},\ \tI{i'}>\tI{i}\}$. Then
+\begin{equation}
+  \sum_{i'\in\mathcal{B}(i,d,c)} x_{i'j}
+  \le \lvert\mathcal{B}(i,d,c)\rvert\,(1-z_{ijdc}),
+  \qquad \forall (i,j,d,c).
+  \label{eq:c8_interval}
+\end{equation}
+The row covers the waiting time between arrival and a deferred start as well
+as the full check duration, including multi-day checks.
+
+\paragraph{Start/occupancy link (replaces C11 and C14b).}
+Let $s_{jdc}\in\{0,1\}$ mark the start of check $c$ for aircraft $j$ on day
+$d$ and $K_c=\max\{1,\lceil\delta^c/1440\rceil\}$. The constraints are
+\begin{align}
+  \sum_{i} z_{ijdc} &= s_{jdc}, \label{eq:start_link}\\
+  y_{jd'c} &\ge s_{jdc}, \qquad d\le d'<d+K_c, \label{eq:occupancy_lb}\\
+  y_{jd'c} &\le \sum_{d:\,d\le d'<d+K_c} s_{jdc}, \label{eq:occupancy_ub}\\
+  s_{jdc} &\le 1-y_{j,d-1,c}. \label{eq:start_new}
+\end{align}
+One trigger flight therefore starts a check that occupies $K_c$ consecutive
+days. With legacy C11 ($\sum_i z_{ijdc}=y_{jdc}$ on \emph{every} day) and C14b,
+each occupied day requires its own trigger. Once C9 is strong and C8 blocks the
+aircraft, a check longer than one day becomes infeasible, so the per-day link
+cannot be kept for multi-day checks.
+
+\paragraph{Horizon completion.}
+By default a check must finish within the horizon $H$:
+\begin{equation}
+  s_{jdc}=0 \qquad \text{if } d+K_c-1>H .
+  \label{eq:complete_in_horizon}
+\end{equation}
+With \texttt{--allow-checks-beyond-horizon} this row is omitted, and a check may
+start inside the horizon and occupy its remaining days. Its completion beyond
+$H$ is reported but not checked against later flights or capacity. If a
+calendar check is due within the horizon but no covering check
+($c$ or a higher level) can finish by day $H$, the model is infeasible. The
+implementation records this as a warning in the report.
+
+\paragraph{Diagnostic example.}
+In instance \texttt{sd07\_p10\_f196\_h7\_r1} (seven days; C and D take 10 and
+30 days) the legacy linking returned an ``optimal'' schedule in which
+22 flights overlapped checks of the same aircraft, and 12 selected triggers were flights
+assigned to another aircraft. That schedule violates rows~\eqref{eq:c9_strong}
+and~\eqref{eq:c8_interval}. Under~\eqref{eq:complete_in_horizon}, the due C
+checks of aircraft 8 and 9 and the D check of aircraft 4 cannot finish, so the
+instance requires \texttt{--allow-checks-beyond-horizon}.
 
 %%==========================================================================
 \section{Constraint (13): Error Identification and Correction}
@@ -386,13 +469,12 @@ for hours already accumulated before the planning horizon begins:
   + M_{0,d'}\, \gamma_{jd'c},
   \label{eq:c13b}
 \end{equation}
-for all $j \in \P$, $c \in \{A,B\}$, $1 \leq d' \leq d^c_{\max}-1$.
+for all $j \in \P$, flight-based $c$ (A and B in legacy inputs), $1 \leq d' \leq d^c_{\max}-1$.
 
 \subsection{Extended Constraint C14b: Multi-Day Check Duration}
 
 If check $c$ has duration $\delta^c > 1440$ minutes (more than one day), it
-occupies $\lceil \delta^c / 1440 \rceil$ consecutive days. No flight may be
-assigned to aircraft $j$ on any of those days:
+occupies $\lceil \delta^c / 1440 \rceil$ consecutive days:
 
 \begin{equation}
   y_{jdc} = 1 \implies
@@ -404,6 +486,12 @@ assigned to aircraft $j$ on any of those days:
 This is linearised as:
 $\sum_{r=d}^{d + K_c - 1} y_{jrc} \geq K_c \cdot y_{jdc}$,
 where $K_c = \lceil \delta^c / 1440 \rceil$.
+
+C14b only keeps the check state active; it does not by itself prevent flights.
+Flight blocking comes from C8. Used together with the per-day C11 link, C14b
+requires a separate trigger on every occupied day. Metadata-aware instances
+therefore use the start/occupancy rows of
+Section~\ref{sec:metadata_maintenance} in place of C11 and C14b.
 
 %%==========================================================================
 \section{Model Size Analysis}

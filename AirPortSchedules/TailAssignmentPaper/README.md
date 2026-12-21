@@ -178,6 +178,12 @@ Maintenance input metadata:
   For multi-day checks that may extend beyond the horizon, use
   `--allow-checks-beyond-horizon`; completion beyond the horizon is not
   validated against later flights or capacity.
+  With this metadata the MILP always links every trigger day to the flight's
+  aircraft, blocks that aircraft's flights from trigger arrival to check
+  completion, and uses one trigger per check start (multi-day occupancy
+  follows from the start). Without the flag, checks must finish within the
+  horizon; due checks that cannot finish are listed as WARNING lines in the
+  MILP report.
 
   src/model.py  heuristic  --data FILE          Heuristic run (greedy, insertion, or greedy+insertion)
   src/model.py  milp        --data FILE          Exact MILP (requires solver)

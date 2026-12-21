@@ -1275,8 +1275,14 @@ class MILP_Sheduler:
                 "Over-horizon checks currently require aircraft-indexed maintenance triggers."
             )
         self.solution_loaded = False
+        self.maintenance_warnings = []
         self.use_maintenance = bool(use_maintenance)
         self.use_global_maint_trigger = bool(use_global_maint_trigger)
+        # Metadata-aware inputs link one trigger to each check start; legacy
+        # inputs keep the historical per-day trigger link unless overruns are allowed.
+        self.use_check_start_occupancy = (
+            self.allow_checks_beyond_horizon or self._explicit_maintenance_metadata
+        )
         self.use_sparse_maint_aircraft_domain = bool(use_sparse_maint_aircraft_domain)
         self.use_day_specific_maintenance_bounds = bool(
             use_day_specific_maintenance_bounds
@@ -1322,7 +1328,7 @@ class MILP_Sheduler:
             self._add_c11_maint_link(m)
             self._add_hierarchy(m, use_check_hierarchy)
             self._add_c14_one_check_per_day(m)
-            if self.allow_checks_beyond_horizon:
+            if self.use_check_start_occupancy:
                 self._add_over_horizon_check_occupancy(m)
             else:
                 self._add_c14b_check_duration(m)
@@ -1412,7 +1418,7 @@ class MILP_Sheduler:
                     for _, aircraft, day, check_type in m.Z
                 }
 
-            if self.allow_checks_beyond_horizon:
+            if self.use_check_start_occupancy:
                 possible_y |= {
                     (aircraft, occupied_day, check)
                     for aircraft, day, check in possible_y
@@ -2017,18 +2023,21 @@ class MILP_Sheduler:
         m.c10 = ConstraintList()
         # Direct lookup: station_cap is now {airport: capacity}
         cap = {a: self.station_cap[a] for a in self.maint_airports}
-        if self.allow_checks_beyond_horizon:
+        if self.use_check_start_occupancy:
             for day in m.D:
                 for airport in m.MA:
                     terms = [
-                        m.z[flight, aircraft, start_day, check]
+                        (m.w[flight, aircraft, start_day, check]
+                         if self.use_global_maint_trigger
+                         else m.z[flight, aircraft, start_day, check])
                         for check in self.CHECK_LIST
                         for flight in self.maint_flight_ids
                         if self.flight_data[flight]['destination'] == airport
                         for aircraft in m.P
                         for start_day in self._z_days_for(flight, check)
                         if start_day <= day < start_day + max(1, self.check_dur_days[check])
-                        and (flight, aircraft, start_day, check) in m.Z
+                        and (flight, aircraft, start_day, check)
+                        in (m.W if self.use_global_maint_trigger else m.Z)
                     ]
                     if terms:
                         m.c10.add(sum(terms) <= cap[airport])
@@ -2068,7 +2077,7 @@ class MILP_Sheduler:
                         for i in self._z_trigger_flights(d, c)
                         if (i, j, d, c) in (m.W if self.use_global_maint_trigger else m.Z)
                     ]
-                    if self.allow_checks_beyond_horizon:
+                    if self.use_check_start_occupancy:
                         m.c11.add(sum(terms) == m.maintenance_start[j, d, c])
                     elif not (self.use_day_specific_maintenance_bounds and not terms):
                         m.c11.add(sum(terms) == m.y[j, d, c])
@@ -2076,10 +2085,18 @@ class MILP_Sheduler:
     def _add_over_horizon_check_occupancy(self, m):
         m.c_check_occupancy = ConstraintList()
         days = sorted(m.D)
+        last_day = days[-1]
+        if not self.allow_checks_beyond_horizon:
+            self._warn_unfinishable_due_checks(days)
         for aircraft in m.P:
             for check in m.C:
                 span = max(1, self.check_dur_days[check])
                 for day in days:
+                    if (not self.allow_checks_beyond_horizon
+                            and day + span - 1 > last_day):
+                        m.c_check_occupancy.add(
+                            m.maintenance_start[aircraft, day, check] == 0
+                        )
                     active_starts = [
                         m.maintenance_start[aircraft, start_day, check]
                         for start_day in days
@@ -2094,6 +2111,32 @@ class MILP_Sheduler:
                             m.maintenance_start[aircraft, day, check]
                             <= 1 - m.y[aircraft, previous_day, check]
                         )
+
+    def _warn_unfinishable_due_checks(self, days):
+        """Log calendar checks that are due in the horizon but cannot finish in it."""
+        last_day = days[-1]
+        for check in self.CHECK_LIST:
+            threshold = self.check_days[check]
+            if threshold is None:
+                continue
+            covers = [c for c in (self.CHECK_HIERARCHY[check]
+                                  if self.use_check_hierarchy else [check])
+                      if c in self.CHECK_LIST]
+            for aircraft in self.aircraft_ids:
+                remaining = threshold - self.init_check_hrs[check].get(aircraft, 0.0) / 24.0
+                if remaining > len(days):
+                    continue
+                cutoff = max(days[0], int(math.ceil(remaining)))
+                window = [d for d in days if d <= cutoff]
+                if not any(d + max(1, self.check_dur_days[c]) - 1 <= last_day
+                           for d in window for c in covers):
+                    message = (
+                        f"Aircraft {aircraft}: check {check} is due by day {cutoff} but "
+                        f"no covering check can finish by horizon day {last_day}; the "
+                        "model is infeasible unless --allow-checks-beyond-horizon is used."
+                    )
+                    self.maintenance_warnings.append(message)
+                    self.logger.warning(message)
 
     # ------------------------------------------------------------------
     # Check hierarchy: mega[j,d,c] = 1 if a check at level ≥c occurs on d
@@ -2481,7 +2524,7 @@ class MILP_Sheduler:
                 if not self.use_maintenance:
                     raise ValueError("MIP-start routes contain maintenance but the model disables maintenance.")
                 check = event['check']
-                if self.check_dur_days[check] > 1 and not self.allow_checks_beyond_horizon:
+                if self.check_dur_days[check] > 1 and not self.use_check_start_occupancy:
                     raise ValueError(
                         f"MIP-start mapping does not support multi-day {check} checks."
                     )
@@ -2507,7 +2550,7 @@ class MILP_Sheduler:
             active_days = (
                 [active_day for active_day in self.model.D
                  if day <= active_day < day + span]
-                if self.allow_checks_beyond_horizon else [day]
+                if self.use_check_start_occupancy else [day]
             )
             for active_day in active_days:
                 self.model.y[aircraft, active_day, check].set_value(1)
@@ -2678,6 +2721,8 @@ class MILP_Sheduler:
                 _p(f"  MIP start: {start.get('source', 'routes file')}, "
                    f"objective {start['objective']:.1f}, "
                    f"{start['maintenance_triggers']} checks")
+        for message in getattr(self, 'maintenance_warnings', []):
+            _p(f"  WARNING: {message}")
 
         if not summary or not summary.get('solution_loaded'):
             report = '\n'.join(lines)

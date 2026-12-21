@@ -183,23 +183,26 @@ This generalization is the key structural step from a single maintenance class t
 
 \subsection{Implemented spacing regime}
 
-\textit{The implemented model does not impose an additional calendar-spacing
-rule on the A/B flight-hour checks. Their compliance is governed by the
-endpoint-anchored cumulative-hour rows above, including their pre-horizon
-conditions. Calendar-day spacing is reserved for C/D checks, as specified in
-the next section. This separation avoids introducing an unreported additional
-restriction on the A/B feasible region.}
+\textit{For legacy inputs, the implemented model does not impose an additional
+calendar-spacing rule on the A/B flight-hour checks. Their compliance is
+governed by the endpoint-anchored cumulative-hour rows above, including their
+pre-horizon conditions. Calendar-day spacing applies to C/D checks by default;
+instances with declared maintenance-basis metadata use the basis specified for
+each check, as described in Section~\ref{sec:hierarchy_declared_basis}.}
 
-\section{Calendar-day checks: types C and D}
+\section{Calendar-day checks: types C and D by default}
 \label{sec:hierarchy_cd}
 
-Types $C$ and $D$ are governed by elapsed calendar days rather than cumulative
- flight hours. For each such check type $c\in\{C,D\}$, let
+For legacy inputs, types $C$ and $D$ are governed by elapsed calendar days
+rather than cumulative flight hours. More generally, let
+$\C_{\mathrm{cal}}$ be the set of calendar-based check types, which is
+$\{C,D\}$ for legacy inputs and is determined by the instance metadata
+otherwise. For each $c\in\C_{\mathrm{cal}}$, let
  $d_{\max}^{c}$ denote the maximum admissible interval between two consecutive
  checks of level at least $c$. The spacing constraint is then
 \begin{equation}
     \sum_{r=d}^{d+d_{\max}^{c}-1}\gamma_{jrc} \geq 1,
-    \qquad \forall j \in \Pc,\ d \in \D,\ c\in\{C,D\}.
+    \qquad \forall j \in \Pc,\ d \in \D,\ c\in\C_{\mathrm{cal}}.
     \label{eq:spacing_cd}
 \end{equation}
 This rule says that in every window of length $d_{\max}^{c}$, aircraft $j$ must
@@ -243,6 +246,43 @@ C8 row that sums the blocked assignments and relaxes it only when
 $z_{i'jdc}=0$. Thus a flight is blocked only when it overlaps the actual
 maintenance interval created by its chosen trigger; no separate C15
 calendar-day blocking row is used.}
+
+\subsection{Instances with a declared maintenance basis}
+\label{sec:hierarchy_declared_basis}
+
+The assignment of A/B to flight hours and C/D to calendar days is the default
+for legacy inputs. An instance may instead declare the basis of each check
+(\texttt{Maintenance\_Basis}) and the units of its thresholds and initial
+counters. A calendar-based B check with a threshold of $302{,}400$ minutes,
+for example, is enforced by the spacing rows with $d^B_{\max}=210$ days, not by
+the flight-hour rows. For such instances, the implementation uses three rules
+that are required for correctness, not optional strengthening:
+\begin{enumerate}
+    \item \emph{Strong trigger link.} All candidate days of a trigger are
+    linked to the assignment, $\sum_{d\in D(i,c)}z_{ijdc}\le x_{ij}$.
+    Linking only the arrival day leaves a deferred trigger independent of
+    $x_{ij}$, so a flight operated by another aircraft could start the check
+    of aircraft $j$.
+    \item \emph{Full maintenance interval.} With
+    $S_{idc}=\max\{t^{\mathrm{arr}}_i,1440(d-1)\}$ and
+    $E_{idc}=S_{idc}+\delta^c$, a selected trigger blocks every flight $i'$ of
+    the same aircraft with $t^{\mathrm{dep}}_{i'}<E_{idc}$ and
+    $t^{\mathrm{arr}}_{i'}>t^{\mathrm{arr}}_i$. This covers the waiting time
+    before a deferred start and the whole multi-day check.
+    \item \emph{One trigger per check start.} Triggers are summed into a start
+    indicator $s_{jdc}=\sum_i z_{ijdc}$, and every started check occupies
+    $\ell_c$ consecutive days through $y_{jd'c}\ge s_{jdc}$ for
+    $d\le d'<d+\ell_c$, $y_{jd'c}\le\sum_{d\le d'<d+\ell_c}s_{jdc}$, and
+    $s_{jdc}\le 1-y_{j,d-1,c}$. These rows replace the per-day link
+    $\sum_i z_{ijdc}=y_{jdc}$ and \eqref{eq:multi_day_check}. The per-day link
+    would require a separate trigger on every occupied day. Under rules~1
+    and~2 that is impossible for a check longer than one day.
+\end{enumerate}
+By default, a check must finish within the horizon, so $s_{jdc}=0$ whenever
+$d+\ell_c-1>|\D|$. The option \texttt{--allow-checks-beyond-horizon} lifts
+this restriction and reports the projected completion day. A due C or D check
+of 10 or 30 days in a seven-day horizon therefore requires that option. The
+implementation reports such cases before solving.
 
 \section{Pre-horizon state accounting}
 \label{sec:hierarchy_prehorizon}

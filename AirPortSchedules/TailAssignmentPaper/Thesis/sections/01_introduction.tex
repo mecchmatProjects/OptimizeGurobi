@@ -56,10 +56,14 @@ state of the art:
   y_{jd'})$ leaves the constraint vacuously satisfied whenever at least one of
   the endpoint days $d, d'$ hosts no check, so an accumulation window that is
   not bounded by checks at both ends is left unconstrained and may exceed the
-  flight-hour limit.  We provide a corrected formulation using two split
-  endpoint constraints, prove its validity, and show that the corrected
-  formulation rejects a dedicated false-feasible counterexample admitted by
-  the original row.
+  flight-hour limit.  \corrected{Two endpoint-anchored split constraints
+  close this loophole but are still incomplete: no day-granular row can
+  separate the flights before and after a check on the same day. We therefore
+  formulate the counter in minutes along each aircraft's trajectory and prove
+  that the resulting rows hold if and only if the schedule satisfies the
+  threshold rule. Two witness instances show the original row and the split
+  pair accepting schedules that break the rule, while the exact rows reject
+  both.}
 
 \item \textbf{Full $\{A, B, C, D\}$ maintenance hierarchy.}  The model of
   \citet{khaled2018compact} handles type-A checks (cumulative flight hours).

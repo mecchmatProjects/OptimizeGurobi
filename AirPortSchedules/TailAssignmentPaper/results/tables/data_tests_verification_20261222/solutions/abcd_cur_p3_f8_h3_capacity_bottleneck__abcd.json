@@ -1,0 +1,39 @@
+{
+ "test_id": "abcd_cur_p3_f8_h3_capacity_bottleneck",
+ "policy": "abcd",
+ "status": "optimal",
+ "objective": 7999.999999999909,
+ "assignment": {
+  "1": 0,
+  "4": 0,
+  "7": 0,
+  "6": 0,
+  "3": 1,
+  "2": 2,
+  "5": 2,
+  "8": 2
+ },
+ "maintenance_events": [
+  {
+   "tail": 0,
+   "check": "A",
+   "day": 1,
+   "start": 260.0,
+   "end": 620.0
+  },
+  {
+   "tail": 1,
+   "check": "A",
+   "day": 4,
+   "start": 4320,
+   "end": 4680.0
+  },
+  {
+   "tail": 2,
+   "check": "A",
+   "day": 2,
+   "start": 1700.0,
+   "end": 2060.0
+  }
+ ]
+}

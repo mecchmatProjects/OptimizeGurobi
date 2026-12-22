@@ -1,3 +1,4 @@
+import bisect
 import json
 import math
 import os
@@ -26,7 +27,7 @@ if hasattr(sys.stderr, 'reconfigure'):
 # Optional Pyomo imports (only needed for Optimizer)
 try:
     from pyomo.environ import (ConcreteModel, Set, Var, Objective, Constraint,
-                                ConstraintList, Binary, NonNegativeReals,
+                                ConstraintList, Binary, NonNegativeReals, Reals,
                                 Expression, minimize, value as pyo_value)
     from pyomo.opt import SolverFactory
     try:
@@ -702,6 +703,7 @@ class MILP_Sheduler:
     """
 
     CHECK_LIST = ['A', 'B', 'C', 'D']
+    C13_FORMULATIONS = ('exact', 'split', 'paper')
     DAY_SHIFT  = 24 * 60   # minutes in one planning day
     MIN_TURN   = 30        # minimum ground turnaround (minutes)
 
@@ -762,11 +764,6 @@ class MILP_Sheduler:
         with open(data_path) as f:
             raw = json.load(f)
         self.data = raw
-        self._explicit_maintenance_metadata = (
-            'Maintenance_Basis' in raw
-            or 'Maintenance_Thresholds' in raw.get('Units', {})
-            or 'Threshold_Units' in raw.get('Parameters', {})
-        )
 
         logger.debug(f"Loaded data from {data_path}")
         self.max_hour_check_deferral_days = parse_deferral_days(max_hour_check_deferral_days)
@@ -908,10 +905,7 @@ class MILP_Sheduler:
         # M_BIG is used in C13/C13b (hour-accumulation) big-M relaxations.
         # Large M is intentional: C13b with tight M makes the LP relaxation
         # harder (more simplex pivots), which slows CPLEX on large instances.
-        # M_C14b is used only in C14b (check duration); it only needs to exceed
-        # the max check duration in days.
         self.M_BIG  = 9_999_999
-        self.M_C14b = max(self.check_dur_days.values()) + 1
 
         # ── Maintenance-eligible flights (z index restriction) ─────────────────
         # z[i,j,d,c] is only meaningful for flights i arriving at a maintenance
@@ -932,7 +926,6 @@ class MILP_Sheduler:
         self.c8_escape = {}
         self.c8_same_day_block_feasible = {}
         self.c8_escape_feasible = {}
-        self.c8_check_day_departures_feasible = {}
         if prepare_maintenance:
             self._prepare_maintenance_domains()
 
@@ -981,7 +974,6 @@ class MILP_Sheduler:
         self.c8_escape = {}
         self.c8_same_day_block_feasible = {}
         self.c8_escape_feasible = {}
-        self.c8_check_day_departures_feasible = {}
         for fid in self.maint_flight_ids:
             fd_i = self.flight_data[fid]
             apt = fd_i['destination']
@@ -1003,12 +995,6 @@ class MILP_Sheduler:
                     )
                     self.c8_escape_feasible[(fid, ck, aid)] = tuple(
                         fid2 for fid2 in escape if self._x_has_arc(fid2, aid)
-                    )
-            for day in self.days:
-                day_deps = tuple(self._dep_flights_by_day_airport[(day, apt)])
-                for aid in self.aircraft_ids:
-                    self.c8_check_day_departures_feasible[(fid, day, aid)] = tuple(
-                        fid2 for fid2 in day_deps if self._x_has_arc(fid2, aid)
                     )
 
         self._maintenance_prepared = True
@@ -1216,7 +1202,8 @@ class MILP_Sheduler:
                     soft_coverage=False,
                     coverage_weight=1_000_000.0,
                     objective='early_check',
-                    allow_checks_beyond_horizon=False):
+                    allow_checks_beyond_horizon=False,
+                    c13_formulation=None):
         """Construct the ConcreteModel.  Call before solve().
 
         Parameters
@@ -1233,9 +1220,10 @@ class MILP_Sheduler:
             (no check scheduling) — dramatically fewer constraints, much
             faster to solve, useful as a lower-bound relaxation benchmark.
         use_strong_maint_link : bool
-            When *True*, use the strengthened sparse trigger-to-assignment
-            link for every maintenance check type.  The default preserves
-            the baseline formulation.
+            Retained so older scripts keep running; it no longer changes the
+            model.  The strong trigger link ``sum_d z[i,j,d,c] <= x[i,j]`` is
+            always used because the former arrival-day-only link let another
+            aircraft's flight trigger a deferred check.
         use_sparse_maint_aircraft_domain : bool
             When *True*, create maintenance-trigger variables only for
             feasible flight-aircraft assignment arcs. Enabled by default to
@@ -1248,7 +1236,9 @@ class MILP_Sheduler:
             This flag is provided for isolated formulation experiments.
         use_tight_c13_m : bool
             When *True*, use interval-specific valid upper bounds for the
-            C13 big-M terms. The default preserves the global-M formulation.
+            big-M terms of the day-granular ``'split'``/``'paper'`` C13 rows.
+            It has no effect on the default ``'exact'`` rows, whose big-M
+            values are always row-specific.
         use_maint_reachability : bool
             When *True*, remove deferred trigger days for which no aircraft
             could remain at the maintenance airport under the station-level
@@ -1258,12 +1248,34 @@ class MILP_Sheduler:
             When *True*, use individual trigger-to-flight conflict rows for
             maintenance windows. The default preserves aggregate C8 rows.
         use_paper_c13 : bool
-            When *True*, add the original Khaled et al. (2018) Eq. (13)
-            single-constraint form (vacuous when either endpoint indicator
-            is 0; see docs/model_math.tex, Lemma on Constraint (13)) instead
-            of the corrected split formulation.  Default *False* uses the
-            corrected constraint.
+            Alias for ``c13_formulation='paper'``.
+        c13_formulation : {'exact', 'split', 'paper'} or None
+            Flight-hour (A/B) threshold formulation.  ``None`` selects
+            ``'paper'`` when *use_paper_c13* is set and ``'exact'`` otherwise.
+
+            ``'exact'`` (default) tracks cumulative flight minutes per aircraft
+            in continuous time.  A flight may depart only while the minutes
+            flown since the latest covering check are below the threshold,
+            unless a covering check follows that flight (positioning flight).
+            Prior hours enter when *use_existing_hrs* is set.
+
+            ``'split'`` is the two-row day-window repair of Eq. (13) with
+            C13b.  ``'paper'`` is the original single row of Khaled et al.
+            (2018) with C13b.  Both are day-granular comparison formulations
+            and neither bounds every inter-check cycle; see
+            docs/model_math.tex.
         """
+        if c13_formulation is None:
+            c13_formulation = 'paper' if use_paper_c13 else 'exact'
+        if c13_formulation not in self.C13_FORMULATIONS:
+            raise ValueError(
+                f"c13_formulation must be one of {self.C13_FORMULATIONS}."
+            )
+        if use_paper_c13 and c13_formulation != 'paper':
+            raise ValueError("use_paper_c13=True conflicts with c13_formulation="
+                             f"{c13_formulation!r}.")
+        self.c13_formulation = c13_formulation
+        self._c13_exact_plan = None
         m = ConcreteModel()
         self.model = m
         if objective not in ('early_check', 'check_days'):
@@ -1278,11 +1290,6 @@ class MILP_Sheduler:
         self.maintenance_warnings = []
         self.use_maintenance = bool(use_maintenance)
         self.use_global_maint_trigger = bool(use_global_maint_trigger)
-        # Metadata-aware inputs link one trigger to each check start; legacy
-        # inputs keep the historical per-day trigger link unless overruns are allowed.
-        self.use_check_start_occupancy = (
-            self.allow_checks_beyond_horizon or self._explicit_maintenance_metadata
-        )
         self.use_sparse_maint_aircraft_domain = bool(use_sparse_maint_aircraft_domain)
         self.use_day_specific_maintenance_bounds = bool(
             use_day_specific_maintenance_bounds
@@ -1318,30 +1325,27 @@ class MILP_Sheduler:
                 m,
                 strong_conflicts=use_strong_maint_conflicts,
             )
-            if self._explicit_maintenance_metadata:
-                self._add_maintenance_interval_conflicts(m)
-            self._add_c9_maint_assignment(
-                m, strong_link=use_strong_maint_link or self._explicit_maintenance_metadata
-            )
+            self._add_maintenance_interval_conflicts(m)
+            self._add_c9_maint_assignment(m)
             if use_capacity:
                 self._add_c10_capacity(m)
             self._add_c11_maint_link(m)
             self._add_hierarchy(m, use_check_hierarchy)
             self._add_c14_one_check_per_day(m)
-            if self.use_check_start_occupancy:
-                self._add_over_horizon_check_occupancy(m)
-            else:
-                self._add_c14b_check_duration(m)
+            self._add_check_occupancy(m)
             if use_day_spacing:
                 self._add_c12_day_spacing(m)
                 self._add_c12b_initial_days(m)
-            if use_existing_hrs:
-                self._add_c13b_existing_hrs(m)
-            self._add_c13_hr_accumulation(
-                m,
-                use_paper_c13=use_paper_c13,
-                use_tight_m=use_tight_c13_m,
-            )
+            if c13_formulation == 'exact':
+                self._add_c13_exact(m, use_prior_hours=use_existing_hrs)
+            else:
+                if use_existing_hrs:
+                    self._add_c13b_existing_hrs(m)
+                self._add_c13_hr_accumulation(
+                    m,
+                    use_paper_c13=(c13_formulation == 'paper'),
+                    use_tight_m=use_tight_c13_m,
+                )
             self._add_c15_no_flight_during_maint(m)
         if use_sanity:
             self._add_sanity(m)
@@ -1418,13 +1422,13 @@ class MILP_Sheduler:
                     for _, aircraft, day, check_type in m.Z
                 }
 
-            if self.use_check_start_occupancy:
-                possible_y |= {
-                    (aircraft, occupied_day, check)
-                    for aircraft, day, check in possible_y
-                    for occupied_day in self.days
-                    if day <= occupied_day < day + max(1, self.check_dur_days[check])
-                }
+            # A check occupies consecutive days from its start day.
+            possible_y |= {
+                (aircraft, occupied_day, check)
+                for aircraft, day, check in possible_y
+                for occupied_day in self.days
+                if day <= occupied_day < day + max(1, self.check_dur_days[check])
+            }
 
             def _state_bounds(_m, aircraft, day, check_type):
                 if (self.use_day_specific_maintenance_bounds
@@ -1628,12 +1632,12 @@ class MILP_Sheduler:
             variable.set_value(max(0.0, min(pyo_value(bound) for bound in bounds)))
 
     def _add_maintenance_start_link(self, m):
-        """Constrain maintenance_start[j,d,c] to detect y[j,d,c] transitions.
-        
-        maintenance_start[j,d,c] = 1 exactly when y[j,d,c] transitions from
-        0 on day d-1 to 1 on day d (or is 1 on day 1 for d=1).
-        This ensures maintenance cost is charged exactly once per event.
-        
+        """Link maintenance_start[j,d,c] to the y[j,d,c] transitions.
+
+        A 0-to-1 transition of y marks a check start.  Back-to-back checks
+        of one type keep y=1 on both days and have a start on each day; the
+        occupancy rows (_add_check_occupancy) and C11 fix the starts.
+
         Constraints:
         1. start can only be 1 if active today: start[j,d,c] <= y[j,d,c]
         2. start is at least the increase from yesterday: start[j,d,c] >= y[j,d,c] - y[j,d-1,c]
@@ -1851,8 +1855,12 @@ class MILP_Sheduler:
         (c) Deferred trigger (d > d_arr_i): if the check is pushed to a later
             day d, the aircraft must wait at the maintenance airport from
             t_arr_i until day d.  Block departures that would let it escape
-            during that waiting period.  The model has no intra-day start time
-            for a deferred check, so it does not block the entire selected day.
+            during that waiting period.
+
+        These rows only cover departures from the maintenance airport.  The
+        interval-conflict rows (``_add_maintenance_interval_conflicts``) block
+        every flight of the aircraft, at any airport, from the trigger
+        arrival until the check ends.
         """
         m.c8 = ConstraintList()
 
@@ -1939,19 +1947,30 @@ class MILP_Sheduler:
                                 )
 
     def _add_maintenance_interval_conflicts(self, m):
-        """Block flights during the trigger-to-check wait and full check."""
+        """Block flights during the trigger-to-check wait and the full check.
+
+        A check triggered by flight i on day d starts at
+        ``s = max(arr_i, (d-1)*1440)`` and ends at ``s + dur(c)``.  Every
+        flight that overlaps ``(arr_i, s + dur(c))`` is blocked for the
+        aircraft, at any airport.
+        """
         m.c_maintenance_intervals = ConstraintList()
+        by_departure = sorted(self.flight_ids,
+                              key=lambda f: self.flight_data[f]['departureTime'])
+        departures = [self.flight_data[f]['departureTime'] for f in by_departure]
+        longest = max((fd['duration'] for fd in self.flight_data.values()), default=0.0)
         conflicts = {}
         for i in self.maint_flight_ids:
             arrival = self.flight_data[i]['arrivalTime']
+            first = bisect.bisect_left(departures, arrival - longest)
             for c in self.CHECK_LIST:
                 for d in self._z_days_for(i, c):
                     start = max(arrival, (d - 1) * self.DAY_SHIFT)
                     end = start + self.check_dur[c]
+                    last = bisect.bisect_left(departures, end)
                     conflicts[i, d, c] = tuple(
-                        flight for flight in self.flight_ids
-                        if self.flight_data[flight]['departureTime'] < end
-                        and self.flight_data[flight]['arrivalTime'] > arrival
+                        flight for flight in by_departure[first:last]
+                        if self.flight_data[flight]['arrivalTime'] > arrival
                     )
         for i in self.maint_flight_ids:
             for j in self._x_aircrafts_for_flight(i):
@@ -1973,7 +1992,7 @@ class MILP_Sheduler:
     # (maintenance triggered by a flight requires that flight is assigned)
     # ------------------------------------------------------------------
 
-    def _add_c9_maint_assignment(self, m, strong_link=False):
+    def _add_c9_maint_assignment(self, m):
         m.c9 = ConstraintList()
         if self.use_global_maint_trigger:
             for c in self.CHECK_LIST:
@@ -2000,17 +2019,10 @@ class MILP_Sheduler:
         for c in self.CHECK_LIST:
             for i in m.FM:  # only maintenance-eligible flights
                 z_days = self._z_days_for(i, c)
-                start_day = z_days[0]
                 for j in self._x_aircrafts_for_flight(i):
-                    if strong_link or self.check_days[c] is None:
-                        m.c9.add(
-                            sum(m.z[i, j, d, c] for d in z_days) <= m.x[i, j]
-                        )
-                    else:
-                        m.c9.add(m.x[i, j] >= m.z[i, j, start_day, c])
-                        
-                    # di = self.flight_data[i]['day_arrival']
-                    # m.c9.add(m.x[i, j] >= m.z[i, j, di, c])
+                    m.c9.add(
+                        sum(m.z[i, j, d, c] for d in z_days) <= m.x[i, j]
+                    )
 
     # ------------------------------------------------------------------
     # Constraint C10 – maintenance capacity per airport per day
@@ -2019,51 +2031,31 @@ class MILP_Sheduler:
     def _add_c10_capacity(self, m):
         """C10: total maintenance slots used at each maintenance airport on each
         day cannot exceed Station_Capacity[airport].  Capacity is shared across
-        ALL check types (A/B/C/D combined), matching the JSON semantics."""
+        ALL check types (A/B/C/D combined), matching the JSON semantics.  A
+        check uses a slot on every day it occupies."""
         m.c10 = ConstraintList()
         # Direct lookup: station_cap is now {airport: capacity}
         cap = {a: self.station_cap[a] for a in self.maint_airports}
-        if self.use_check_start_occupancy:
-            for day in m.D:
-                for airport in m.MA:
-                    terms = [
-                        (m.w[flight, aircraft, start_day, check]
-                         if self.use_global_maint_trigger
-                         else m.z[flight, aircraft, start_day, check])
-                        for check in self.CHECK_LIST
-                        for flight in self.maint_flight_ids
-                        if self.flight_data[flight]['destination'] == airport
-                        for aircraft in m.P
-                        for start_day in self._z_days_for(flight, check)
-                        if start_day <= day < start_day + max(1, self.check_dur_days[check])
-                        and (flight, aircraft, start_day, check)
-                        in (m.W if self.use_global_maint_trigger else m.Z)
-                    ]
-                    if terms:
-                        m.c10.add(sum(terms) <= cap[airport])
-            return
-        # Pre-compute maintenance-eligible flights arriving at each maintenance airport
-        
-        for d in m.D:
-            for a in m.MA:
-                flights_a = self.F_m(a, d)  # flights arriving at a on or before day d
-                if flights_a:
-                    # Sum across ALL check types: capacity is airport-wide, not per check
-                    terms = [
-                        (m.w[i, j, d, c] if self.use_global_maint_trigger
-                         else m.z[i, j, d, c])
-                        for c in self.CHECK_LIST
-                        for i in self._z_trigger_flights(d, c)
-                        if i in flights_a
-                        for j in m.P
-                        if (i, j, d, c) in (m.W if self.use_global_maint_trigger else m.Z)
-                    ]
-                    if terms:
-                        m.c10.add(sum(terms) <= cap[a])
+        index_set = m.W if self.use_global_maint_trigger else m.Z
+        trigger = m.w if self.use_global_maint_trigger else m.z
+        day_set = set(m.D)
+        terms = {}
+        for flight, aircraft, start_day, check in index_set:
+            airport = self.flight_data[flight]['destination']
+            span = max(1, self.check_dur_days[check])
+            for day in range(start_day, start_day + span):
+                if day in day_set:
+                    terms.setdefault((day, airport), []).append(
+                        trigger[flight, aircraft, start_day, check]
+                    )
+        for day in m.D:
+            for airport in m.MA:
+                if terms.get((day, airport)):
+                    m.c10.add(sum(terms[day, airport]) <= cap[airport])
 
     # ------------------------------------------------------------------
-    # Constraint C11 – link z to y:
-    # y[j,d,c] = Σ_i  z[i,j,d,c]  (summed over flights landing at MA)
+    # Constraint C11 – link z to the check start:
+    # maintenance_start[j,d,c] = Σ_i z[i,j,d,c]  (summed over flights landing at MA)
     # ------------------------------------------------------------------
 
     def _add_c11_maint_link(self, m):
@@ -2077,12 +2069,16 @@ class MILP_Sheduler:
                         for i in self._z_trigger_flights(d, c)
                         if (i, j, d, c) in (m.W if self.use_global_maint_trigger else m.Z)
                     ]
-                    if self.use_check_start_occupancy:
+                    if terms:
                         m.c11.add(sum(terms) == m.maintenance_start[j, d, c])
-                    elif not (self.use_day_specific_maintenance_bounds and not terms):
-                        m.c11.add(sum(terms) == m.y[j, d, c])
+                    else:
+                        m.maintenance_start[j, d, c].fix(0)
 
-    def _add_over_horizon_check_occupancy(self, m):
+    def _add_check_occupancy(self, m):
+        """A check started on day d occupies days d .. d+span-1 (span = whole
+        days of its duration, at least 1).  Checks of one type cannot overlap,
+        but may run back to back.  Unless overruns are allowed, a check must
+        end on or before the last horizon day."""
         m.c_check_occupancy = ConstraintList()
         days = sorted(m.D)
         last_day = days[-1]
@@ -2105,12 +2101,8 @@ class MILP_Sheduler:
                     for start in active_starts:
                         m.c_check_occupancy.add(m.y[aircraft, day, check] >= start)
                     m.c_check_occupancy.add(m.y[aircraft, day, check] <= sum(active_starts))
-                    previous_day = day - 1
-                    if previous_day in m.D:
-                        m.c_check_occupancy.add(
-                            m.maintenance_start[aircraft, day, check]
-                            <= 1 - m.y[aircraft, previous_day, check]
-                        )
+                    if len(active_starts) > 1:
+                        m.c_check_occupancy.add(sum(active_starts) <= 1)
 
     def _warn_unfinishable_due_checks(self, days):
         """Log calendar checks that are due in the horizon but cannot finish in it."""
@@ -2175,36 +2167,6 @@ class MILP_Sheduler:
                                 for c in self.CHECK_LIST) <= 1):
                     continue
                 m.c14.add(sum(m.y[j, d, c] for c in self.CHECK_LIST) <= 1)
-
-    # ------------------------------------------------------------------
-    # Constraint C14b – multi-day checks occupy consecutive days
-    # If aircraft j starts check c on day d and the check lasts K days then
-    # mega[j,d+1..d+K-1,c] must all be 1.
-    # ------------------------------------------------------------------
-
-    def _add_c14b_check_duration(self, m):
-        m.c14b = ConstraintList()
-        days = sorted(self.days)
-        for j in m.P:
-            for c in self.CHECK_LIST:
-                K = self.check_dur_days[c]
-                if K <= 1:
-                    continue
-                for di, d in enumerate(days):
-                    end = min(di + K, len(days))
-                    if di == 0:
-                        m.c14b.add(
-                            sum(m.mega[j, days[d1], c] for d1 in range(1, end))
-                            + self.M_C14b * (1 - m.mega[j, days[0], c]) >= end - 1
-                        )
-                        continue
-                    if di >= end:
-                        continue
-                    m.c14b.add(
-                        sum(m.mega[j, days[d1], c] for d1 in range(di + 1, end))
-                        + self.M_C14b * m.mega[j, days[di - 1], c]
-                        + self.M_C14b * (1 - m.mega[j, days[di], c]) >= end - di - 1
-                    )
 
     # ------------------------------------------------------------------
     # Constraint C12 – day-spacing: every check-interval window must
@@ -2304,6 +2266,13 @@ class MILP_Sheduler:
 
     def _add_c13_hr_accumulation(self, m, use_paper_c13=False,
                                  use_tight_m=False):
+        """Day-granular C13 comparison rows (``'split'`` or ``'paper'``).
+
+        Neither variant bounds every inter-check cycle: the split pair is
+        relaxed when both window endpoints carry checks, and the paper row
+        when either endpoint lacks one.  The default model uses
+        :meth:`_add_c13_exact` instead.
+        """
         m.c13 = ConstraintList()
         days  = sorted(self.days)
         n     = len(days)
@@ -2364,7 +2333,9 @@ class MILP_Sheduler:
 
     def _add_c13b_existing_hrs(self, m):
         """C13b: account for hours accumulated since last check BEFORE the
-        planning horizon starts. Calendar-based types are handled by C12."""
+        planning horizon starts (day-granular ``'split'``/``'paper'`` modes
+        only; the exact C13 carries prior hours in its counter levels).
+        Calendar-based types are handled by C12."""
         m.c13b = ConstraintList()
         days = sorted(self.days)
         n    = len(days)
@@ -2374,9 +2345,9 @@ class MILP_Sheduler:
             hr_limit = self.check_hrs[c]
             for j in m.P:
                 prior_hrs = self.init_check_hrs[c].get(j, 0.0)
-                # Iterate up to and including the last day (fixed off-by-one:
-                # was range(1, min(n-1, cd)) which dropped the final window).
-                for ei in range(1, n):
+                # One row per window [day_1 .. d_], including the window that
+                # ends on day 1 (prior hours plus day-1 flights).
+                for ei in range(0, n):
                     d_   = days[ei]
                     t_sum = sum(
                         self.flight_data[i]['duration'] * m.x[i, j]
@@ -2393,20 +2364,172 @@ class MILP_Sheduler:
                     )
 
     # ------------------------------------------------------------------
-    # Constraint C15 – no flight during an active maintenance check
-    # After flight i triggers check c for aircraft j on day d, flights
-    # departing from the same airport within the check duration are blocked.
-    # Also applies at the start of the horizon (initial position).
+    # Exact continuous-time C13 (default flight-hour formulation)
+    # ------------------------------------------------------------------
+
+    def _add_c13_exact(self, m, use_prior_hours=True):
+        """Exact continuous-time A/B flight-minute limits (default C13).
+
+        For aircraft j, ``c13_cum[j, e]`` is the number of minutes flown by
+        j's flights departing at or before the e-th distinct departure time
+        of j's arcs.  For hour check c, the anchors of (c, j) are the flights
+        that can trigger, for j, a check covering c, ordered by arrival.
+        ``c13_level[c, j, k]`` is at most the cumulative minutes at the
+        arrival of the latest triggered anchor among the first k anchors;
+        level 0 is ``-prior`` (prior minutes since the last check).  A flight
+        b assigned to j satisfies
+
+            cum_before(b) - level(k(b)) <= T_c - eps,
+
+        where cum_before(b) counts j's flights departing before b and k(b)
+        is the number of anchors arriving no later than b departs.  The row
+        is relaxed when a covering check follows b (positioning flight).
+
+        A triggered check grounds the aircraft from the trigger arrival to
+        the check end (interval-conflict rows), so resetting the counter at
+        the trigger arrival is exact.  ``eps`` is 0.5 minute when durations,
+        thresholds and prior minutes are integral and 1e-3 otherwise; it
+        makes the strict limit robust to the integrality tolerance.  Every
+        big-M is a row-specific bound.
+        """
+        m.c13 = ConstraintList()
+        self._c13_exact_plan = None
+        hour_checks = [c for c in self.CHECK_LIST if self.check_days[c] is None]
+        if not hour_checks:
+            return
+        index_set = m.W if self.use_global_maint_trigger else m.Z
+        trigger = m.w if self.use_global_maint_trigger else m.z
+        triggers = {j: {} for j in m.P}
+        for i, j, d, c in index_set:
+            triggers[j].setdefault((i, c), []).append(trigger[i, j, d, c])
+
+        dep = {f: fd['departureTime'] for f, fd in self.flight_data.items()}
+        arr = {f: fd['arrivalTime'] for f, fd in self.flight_data.items()}
+        dur = {f: fd['duration'] for f, fd in self.flight_data.items()}
+        limit = {c: self.check_hrs[c] * 60.0 for c in hour_checks}
+        prior = {
+            (c, j): self.init_check_hrs[c].get(j, 0.0) * 60.0 if use_prior_hours else 0.0
+            for c in hour_checks for j in m.P
+        }
+
+        def integral(number):
+            return abs(number - round(number)) <= 1e-6
+
+        whole_minutes = (all(integral(v) for v in dur.values())
+                         and all(integral(v) for v in limit.values())
+                         and all(integral(v) for v in prior.values()))
+        eps = 0.5 if whole_minutes else 1e-3
+
+        times, at_time, potential = {}, {}, {}
+        for j in m.P:
+            flights = self._x_flights_for_aircraft(j)
+            times[j] = sorted({dep[f] for f in flights})
+            at_time[j] = {}
+            for f in flights:
+                at_time[j].setdefault(bisect.bisect_left(times[j], dep[f]), []).append(f)
+            running, potential[j] = 0.0, []
+            for e in range(len(times[j])):
+                running += sum(dur[f] for f in at_time[j][e])
+                potential[j].append(running)
+        m.C13CumKeys = Set(dimen=2, initialize=[
+            (j, e) for j in m.P for e in range(len(times[j]))
+        ])
+        m.c13_cum = Var(m.C13CumKeys, domain=NonNegativeReals, initialize=0)
+
+        plan = {'cum': [], 'levels': []}
+        for j in m.P:
+            for e in range(len(times[j])):
+                previous = m.c13_cum[j, e - 1] if e else None
+                flown = sum(dur[f] * m.x[f, j] for f in at_time[j][e])
+                m.c13.add(m.c13_cum[j, e] == (previous if e else 0) + flown)
+                plan['cum'].append((m.c13_cum[j, e], previous, at_time[j][e], j))
+
+        def before(j, moment):
+            """Cumulative variable and bound for flights departing before *moment*."""
+            e = bisect.bisect_left(times[j], moment) - 1
+            if e < 0:
+                return None, 0.0
+            return m.c13_cum[j, e], potential[j][e]
+
+        anchors = {}
+        for c in hour_checks:
+            cover = ([item for item in self.CHECK_HIERARCHY[c] if item in self.CHECK_LIST]
+                     if self.use_check_hierarchy else [c])
+            for j in m.P:
+                terms = {}
+                for (i, c2), variables in triggers[j].items():
+                    if c2 in cover:
+                        terms.setdefault(i, []).extend(variables)
+                anchors[c, j] = (sorted(terms, key=lambda i: (arr[i], i)), terms)
+        m.C13LevelKeys = Set(dimen=3, initialize=[
+            (c, j, k) for (c, j), (order, _) in anchors.items()
+            for k in range(1, len(order) + 1)
+        ])
+        m.c13_level = Var(m.C13LevelKeys, domain=Reals, initialize=0)
+
+        for c in hour_checks:
+            for j in m.P:
+                order, terms = anchors[c, j]
+                start = -prior[c, j]
+
+                def level(k):
+                    return m.c13_level[c, j, k] if k else start
+
+                for k, anchor in enumerate(order, start=1):
+                    m.c13_level[c, j, k].setlb(start)
+                    cum_var, cum_bound = before(j, arr[anchor])
+                    big_m = cum_bound + prior[c, j]
+                    fired = sum(terms[anchor])
+                    m.c13.add(m.c13_level[c, j, k] <= level(k - 1) + big_m * fired)
+                    m.c13.add(m.c13_level[c, j, k] <= (cum_var if cum_var is not None else 0))
+                    plan['levels'].append((m.c13_level[c, j, k], level(k - 1), big_m,
+                                           terms[anchor], cum_var))
+                arrivals = [arr[anchor] for anchor in order]
+                for b in self._x_flights_for_aircraft(j):
+                    cum_var, cum_bound = before(j, dep[b])
+                    big_m = cum_bound + prior[c, j] - (limit[c] - eps)
+                    if big_m <= 0:
+                        continue
+                    k = bisect.bisect_right(arrivals, dep[b])
+                    relax = big_m * (1 - m.x[b, j]) + big_m * sum(terms.get(b, []))
+                    m.c13.add(
+                        (cum_var if cum_var is not None else 0) - level(k)
+                        <= limit[c] - eps + relax
+                    )
+        self._c13_exact_plan = plan
+
+    def _set_c13_exact_values(self):
+        """Set exact-C13 counters from the current ``x`` and trigger values."""
+        plan = getattr(self, '_c13_exact_plan', None)
+        if not plan:
+            return
+        m = self.model
+        for variable, previous, flights, aircraft in plan['cum']:
+            variable.set_value(
+                (pyo_value(previous) if previous is not None else 0.0)
+                + sum(self.flight_data[f]['duration'] * pyo_value(m.x[f, aircraft])
+                      for f in flights)
+            )
+        for variable, previous, big_m, fired, cum_var in plan['levels']:
+            reset = pyo_value(cum_var) if cum_var is not None else 0.0
+            variable.set_value(min(
+                pyo_value(previous) + big_m * sum(pyo_value(v) for v in fired),
+                reset,
+            ))
+
+    # ------------------------------------------------------------------
+    # Constraint C15 – retired (empty component)
     # ------------------------------------------------------------------
 
     def _add_c15_no_flight_during_maint(self, m):
-        """Deprecated compatibility component.
+        """Retired compatibility component.
 
-        C8 already blocks flights using the selected trigger tuple and the
-        corresponding absolute maintenance interval. The former C15 rows used
-        ``mega`` on the blocked flight's day, which could block flights outside
-        the maintenance interval. Retain the named empty component so external
-        diagnostics can distinguish the retired redundant block.
+        Flights during a check are blocked by the interval-conflict rows
+        (``_add_maintenance_interval_conflicts``), which use the selected
+        trigger and the absolute check interval at every airport.  The former
+        C15 rows used ``mega`` on the blocked flight's day, which could block
+        flights outside the maintenance interval.  The named empty component
+        lets external diagnostics see that the block is retired.
         """
         m.c15 = ConstraintList()
 
@@ -2524,10 +2647,6 @@ class MILP_Sheduler:
                 if not self.use_maintenance:
                     raise ValueError("MIP-start routes contain maintenance but the model disables maintenance.")
                 check = event['check']
-                if self.check_dur_days[check] > 1 and not self.use_check_start_occupancy:
-                    raise ValueError(
-                        f"MIP-start mapping does not support multi-day {check} checks."
-                    )
                 if last_flight is None:
                     raise ValueError("A maintenance event before the first flight has no trigger flight.")
                 if self.flight_data[last_flight]['destination'] != event['orig']:
@@ -2544,14 +2663,13 @@ class MILP_Sheduler:
             variable.set_value(0)
         for flight, aircraft in assigned_aircraft.items():
             self.model.x[flight, aircraft].set_value(1)
+        starts = set()
         for flight, aircraft, day, check in selected_triggers:
             self.model.z[flight, aircraft, day, check].set_value(1)
+            starts.add((aircraft, day, check))
             span = max(1, self.check_dur_days[check])
-            active_days = (
-                [active_day for active_day in self.model.D
-                 if day <= active_day < day + span]
-                if self.use_check_start_occupancy else [day]
-            )
+            active_days = [active_day for active_day in self.model.D
+                           if day <= active_day < day + span]
             for active_day in active_days:
                 self.model.y[aircraft, active_day, check].set_value(1)
 
@@ -2565,15 +2683,11 @@ class MILP_Sheduler:
                     self.model.mega[aircraft, day, check].set_value(
                         sum(pyo_value(self.model.y[aircraft, day, item]) for item in covered)
                     )
-                    previous_day = day - 1
-                    previous = (
-                        pyo_value(self.model.y[aircraft, previous_day, check])
-                        if previous_day in self.model.D else 0
-                    )
                     self.model.maintenance_start[aircraft, day, check].set_value(
-                        max(0, pyo_value(self.model.y[aircraft, day, check]) - previous)
+                        int((aircraft, day, check) in starts)
                     )
         self._set_early_check_values()
+        self._set_c13_exact_values()
 
         infeasible = []
         for constraint in self.model.component_data_objects(
@@ -2812,14 +2926,10 @@ class MILP_Sheduler:
                         'origin':   fd.get('origin', ''),
                         'destination': fd.get('destination', ''),
                     })
-            if hasattr(m, 'y'):
+            if self.use_maintenance and hasattr(m, 'maintenance_start'):
                 for d in m.D:
                     for c in self.CHECK_LIST:
-                        if pyo_value(m.y[j, d, c]) > 0.5:
-                            prev_d = d - 1
-                            if prev_d in m.D and pyo_value(m.y[j, prev_d, c]) > 0.5:
-                                continue
-
+                        if pyo_value(m.maintenance_start[j, d, c]) > 0.5:
                             t_start = (d - 1) * self.DAY_SHIFT
                             for i in self._z_trigger_flights(d, c):
                                 if self._maintenance_trigger_value(m, i, j, d, c) > 0.5:
@@ -3193,7 +3303,7 @@ def run_milp(data_path='data18h.json', solver='cplex', tee=False,
              use_maint_reachability=False, use_strong_maint_conflicts=False,
              mip_start_path=None, objective='early_check',
              early_check_penalty=DEFAULT_EARLY_CHECK_PENALTY,
-             allow_checks_beyond_horizon=False):
+             allow_checks_beyond_horizon=False, c13_formulation=None):
     """Build and solve the MILP model, then display results.
 
     Parameters
@@ -3207,11 +3317,11 @@ def run_milp(data_path='data18h.json', solver='cplex', tee=False,
     enabled_checks : list[str] | None
         Active maintenance check types to model (subset of A,B,C,D).
         None keeps all four checks active.
-    use_paper_c13  : bool        When True, use the original (buggy) Khaled
-                                 et al. (2018) Constraint (13) instead of the
-                                 corrected split formulation.
-    use_strong_maint_link : bool When True, use the strengthened sparse
-                                 trigger-to-assignment link for all checks.
+    use_paper_c13  : bool        Alias for ``c13_formulation='paper'``.
+    c13_formulation: str | None  'exact' (default), 'split' or 'paper'; see
+                                 ``MILP_Sheduler.build_model``.
+    use_strong_maint_link : bool Retained for compatibility; the strong
+                                 trigger-to-assignment link is always used.
     soft_coverage  : bool        When True, permit unassigned flights and
                                  maximize coverage before minimizing cost.
     """
@@ -3243,7 +3353,8 @@ def run_milp(data_path='data18h.json', solver='cplex', tee=False,
                     soft_coverage=soft_coverage,
                     coverage_weight=coverage_weight,
                     objective=objective,
-                    allow_checks_beyond_horizon=allow_checks_beyond_horizon)
+                    allow_checks_beyond_horizon=allow_checks_beyond_horizon,
+                    c13_formulation=c13_formulation)
     if mip_start_path is not None:
         if str(solver).lower() != 'highs':
             raise ValueError("--mip-start currently requires --solver highs.")
@@ -3329,7 +3440,8 @@ def _run_one_milp(fp, out_dir, stem, solver, tee, show_gantt, time_limit,
                   use_aircraft_routing_reachability=False,
                   use_tight_c13_m=False, executable=None,
                   use_maint_reachability=False, use_strong_maint_conflicts=False,
-                  figure_dir='results/figures'):
+                  figure_dir='results/figures', c13_formulation=None,
+                  allow_checks_beyond_horizon=False):
     """Run MILP on a single file; return metrics dict."""
     import time, os
     os.makedirs(figure_dir, exist_ok=True)
@@ -3358,6 +3470,8 @@ def _run_one_milp(fp, out_dir, stem, solver, tee, show_gantt, time_limit,
         use_tight_c13_m=use_tight_c13_m,
         executable=executable, use_maint_reachability=use_maint_reachability,
         use_strong_maint_conflicts=use_strong_maint_conflicts,
+        c13_formulation=c13_formulation,
+        allow_checks_beyond_horizon=allow_checks_beyond_horizon,
     )
     cpu = time.time() - t0
 
@@ -3453,7 +3567,8 @@ def run_batch(input_dir='Inputs', output_dir='results/tables', mode='both',
               use_aircraft_routing_reachability=False,
               use_tight_c13_m=False, executable=None,
               use_maint_reachability=False, use_strong_maint_conflicts=False,
-              figure_dir='results/figures'):
+              figure_dir='results/figures', c13_formulation=None,
+              allow_checks_beyond_horizon=False):
     """Process every JSON file in *input_dir* and write results to *output_dir*.
 
     For each dataset the following files are created in output_dir::
@@ -3483,6 +3598,8 @@ def run_batch(input_dir='Inputs', output_dir='results/tables', mode='both',
     use_check_hierarchy: bool  When False, check hierarchy constraints omitted. 
     enabled_checks : list[str] | None
         Active maintenance check types to model (subset of A,B,C,D).
+    c13_formulation : str | None
+        'exact' (default), 'split' or 'paper' flight-hour formulation.
     """
     import os, glob, time
 
@@ -3559,6 +3676,8 @@ def run_batch(input_dir='Inputs', output_dir='results/tables', mode='both',
                                     executable=executable, figure_dir=figure_dir,
                                     use_maint_reachability=use_maint_reachability,
                                     use_strong_maint_conflicts=use_strong_maint_conflicts,
+                                    c13_formulation=c13_formulation,
+                                    allow_checks_beyond_horizon=allow_checks_beyond_horizon,
                                     )
                 all_rows.append(row)
             except Exception as exc:
@@ -3736,7 +3855,8 @@ def main():
     parser.add_argument('--aircraft-routing-reachability', action='store_true',
                         help='Prune assignment arcs with no time-feasible path from the aircraft initial airport; requires no-ferry C2-C3 routing.')
     parser.add_argument('--tight-c13-m', action='store_true',
-                        help='Use interval-specific valid big-M values in C13.')
+                        help='Use interval-specific valid big-M values in the day-window '
+                             'C13 rows (--c13 split/paper only; no effect on exact).')
     parser.add_argument('--no-sanity',   dest='use_sanity', action='store_false',
                         help='Omit sanity-fixing bound constraints from MILP.')
     parser.add_argument('--no-warm-start', dest='warm_start', action='store_false',
@@ -3755,13 +3875,19 @@ def main():
                         metavar='CHECK',
                         help='Disable selected maintenance check types (A B C D). '
                              'Comma-separated values are also accepted.')
+    parser.add_argument('--c13', dest='c13_formulation', default=None,
+                        choices=MILP_Sheduler.C13_FORMULATIONS,
+                        help="Flight-hour (A/B) formulation: 'exact' continuous-time "
+                             "counter (default), 'split' day-window pair or 'paper' "
+                             "original Khaled et al. (2018) row.  The day-granular "
+                             "'split' and 'paper' modes are comparison formulations.")
     parser.add_argument('--use-paper-c13', dest='use_paper_c13', action='store_true',
-                        help='Use the original (buggy) Khaled et al. (2018) Constraint (13) '
-                             'instead of the corrected split formulation.')
+                        help="Alias for --c13 paper (original Khaled et al. (2018) "
+                             "Constraint (13)).")
     parser.add_argument('--strong-maint-link', dest='use_strong_maint_link',
                         action='store_true',
-                        help='Enable strengthened sparse trigger-to-assignment '
-                            'linking for all maintenance check types.')
+                        help='Retained for compatibility; the strong '
+                             'trigger-to-assignment link is always used.')
     parser.set_defaults(show=True, allow_ferry=True, use_maintenance=True,
                         use_overlap=True, use_sanity=False, warm_start=True,
                         use_clique_overlap=True, sparse_z=True,
@@ -3827,6 +3953,7 @@ def main():
                  objective=args.objective,
                  early_check_penalty=args.early_check_penalty,
                  allow_checks_beyond_horizon=args.allow_checks_beyond_horizon,
+                 c13_formulation=args.c13_formulation,
                  )
     else:  # batch
         run_batch(input_dir=args.input_dir,
@@ -3855,6 +3982,8 @@ def main():
                   enabled_checks=enabled_checks,
                   use_paper_c13=args.use_paper_c13,
                   use_strong_maint_link=args.use_strong_maint_link,
+                  c13_formulation=args.c13_formulation,
+                  allow_checks_beyond_horizon=args.allow_checks_beyond_horizon,
                   )
         
 

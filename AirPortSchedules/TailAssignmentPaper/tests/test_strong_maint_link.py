@@ -190,7 +190,6 @@ def _single_b_check_instance(tmp_path, duration_days, horizon_days):
 def test_default_mode_multiday_check_needs_one_trigger(tmp_path):
     scheduler = _single_b_check_instance(tmp_path, duration_days=2, horizon_days=4)
     model = scheduler.build_model()
-    assert scheduler.use_check_start_occupancy
     assert not scheduler.maintenance_warnings
     scheduler.print_report = lambda out_path=None, summary=None: None
     result = scheduler.solve(solver_name="highs", time_limit=30, warm_start=False)
@@ -213,7 +212,6 @@ def test_default_mode_reports_due_check_that_cannot_finish(tmp_path):
 def test_global_trigger_metadata_uses_single_start_and_occupancy(tmp_path):
     scheduler = _single_b_check_instance(tmp_path, duration_days=2, horizon_days=4)
     model = scheduler.build_model(use_global_maint_trigger=True)
-    assert scheduler.use_check_start_occupancy
     assert len(model.c10) > 0
     scheduler.print_report = lambda out_path=None, summary=None: None
     result = scheduler.solve(solver_name="highs", time_limit=30, warm_start=False)
@@ -247,56 +245,150 @@ def test_memory_efficient_formulation_is_default(tmp_path):
     assert len(default_model.c_overlap) < len(alternative_model.c_overlap)
 
 
-def test_strong_maintenance_link_is_opt_in_and_handles_multi_day_windows(tmp_path):
-    """The new link adds deferred-day rows without changing baseline defaults."""
+def test_one_trigger_per_flight_link_is_always_active(tmp_path):
+    """C9 is sum_d z[i,j,d,c] <= x[i,j] whatever the legacy flag says."""
     data = json.loads(SOURCE.read_text())
     data["Maintenance_Durations"]["C"] = 2 * 24 * 60
     fixture = tmp_path / "multi_day_c.json"
     fixture.write_text(json.dumps(data))
 
-    baseline = MILP_Sheduler(str(fixture), enabled_checks=["C"])
-    baseline_model = baseline.build_model(
-        allow_ferry=False,
-        use_overlap=False,
-        use_strong_maint_link=False,
+    rows = []
+    for flag in (False, True):
+        scheduler = MILP_Sheduler(str(fixture), enabled_checks=["C"])
+        model = scheduler.build_model(
+            allow_ferry=False,
+            use_overlap=False,
+            use_strong_maint_link=flag,
+        )
+        rows.append(sorted(str(row.expr) for row in model.c9.values()))
+    assert rows[0] == rows[1]
+    assert any(row.count("z[") >= 2 for row in rows[0])
+
+
+def _legacy_instance(tmp_path, name, flights, costs, thresholds, durations,
+                     initial, n_aircraft=1):
+    aircraft = list(range(n_aircraft))
+    data = {
+        "Flights": flights,
+        "Aircrafts": aircraft,
+        "AIRCRAFT_INIT_POS": {str(j): "M" for j in aircraft},
+        "Cost_Matrix": costs,
+        "Maintenance_Thresholds": thresholds,
+        "Maintenance_Durations": durations,
+        "Station_Capacity": {"M": n_aircraft},
+        "Initial_Checks": {
+            key: {str(j): initial.get(key, {}).get(j, 0) for j in aircraft}
+            for key in ("A", "B", "C_Days", "D_Days")
+        },
+    }
+    path = tmp_path / name
+    path.write_text(json.dumps(data))
+    return path
+
+
+def _own_aircraft_overlaps(events):
+    checks = [e for e in events if e["type"] == "MAINT"]
+    flights = [e for e in events if e["type"] == "FLIGHT"]
+    return [(c["aircraft"], c["check"], f["label"]) for c in checks for f in flights
+            if f["aircraft"] == c["aircraft"]
+            and f["start"] < c["end"] and f["end"] > c["start"]]
+
+
+def test_legacy_multiday_check_blocks_own_flights(tmp_path):
+    """Legacy-format inputs must not fly an aircraft during its own check."""
+    day = 1440
+    path = _legacy_instance(
+        tmp_path, "legacy_overlap.json",
+        flights=[[0, "M", "M", 100, 200], [1, "M", "M", day + 100, day + 200]],
+        costs=[[1, 100], [1, 100]],
+        thresholds={"A": 100000, "B": 100000, "C": 30, "D": 200},
+        durations={"A": 60, "B": 60, "C": 2 * day, "D": 60},
+        initial={"C_Days": {0: 29}},
+        n_aircraft=2,
     )
+    scheduler = MILP_Sheduler(str(path), enabled_checks=["C"])
+    model = scheduler.build_model(allow_ferry=False)
+    assert len(model.c_maintenance_intervals) > 0
+    scheduler.print_report = lambda out_path=None, summary=None: None
+    result = scheduler.solve(solver_name="highs", time_limit=30, warm_start=False)
+    assert result["solution_loaded"]
+    events = scheduler.get_events()
+    assert any(e["type"] == "MAINT" and e["aircraft"] == 0 for e in events)
+    assert _own_aircraft_overlaps(events) == []
 
-    strengthened = MILP_Sheduler(str(fixture), enabled_checks=["C"])
-    strengthened_model = strengthened.build_model(
-        allow_ferry=False,
-        use_overlap=False,
-        use_strong_maint_link=True,
+
+@pytest.mark.parametrize("prior_minutes, feasible", [(950, False), (850, True)])
+def test_c13b_limits_prior_hours_on_day_one(tmp_path, prior_minutes, feasible):
+    """Day-window C13b: prior hours plus day-1 flying above the limit need a
+    day-1 check.
+
+    The aircraft is away from the station on day 1, so it can only be checked
+    after returning on day 2.  C13b belongs to the split/paper day-window
+    formulations; the exact C13 counterpart is in ``test_c13_exact.py``.
+    """
+    day = 1440
+    path = _legacy_instance(
+        tmp_path, "legacy_day_one.json",
+        flights=[[0, "M", "X", 100, 200], [1, "X", "M", day + 100, day + 200]],
+        costs=[[1], [1]],
+        thresholds={"A": 1000, "B": 100000, "C": 100, "D": 200},
+        durations={"A": 60, "B": 60, "C": 60, "D": 60},
+        initial={"A": {0: prior_minutes}},
     )
+    scheduler = MILP_Sheduler(str(path), enabled_checks=["A"])
+    model = scheduler.build_model(allow_ferry=False, c13_formulation="split")
+    assert len(model.c13b) == len(scheduler.days)
+    scheduler.print_report = lambda out_path=None, summary=None: None
+    result = scheduler.solve(solver_name="highs", time_limit=30, warm_start=False)
+    assert result["solution_loaded"] is feasible
 
-    baseline_expr = str(next(iter(baseline_model.c9.values())).expr)
-    strengthened_expr = str(next(iter(strengthened_model.c9.values())).expr)
-    assert baseline_expr.count("z[") == 1
-    assert strengthened_expr.count("z[") == 2
-    assert len(list(strengthened_model.Z)) == len(list(baseline_model.Z))
 
+@pytest.mark.parametrize("c13_formulation", ["exact", "split"])
+def test_one_day_checks_may_run_on_consecutive_days(tmp_path, c13_formulation):
+    """Back-to-back overnight A checks are allowed; only overlaps are not.
 
-def test_baseline_c9_remains_default(tmp_path):
-    data = json.loads(SOURCE.read_text())
-    data["Maintenance_Durations"]["C"] = 2 * 24 * 60
-    fixture = tmp_path / "multi_day_c.json"
-    fixture.write_text(json.dumps(data))
-
-    baseline = MILP_Sheduler(str(fixture), enabled_checks=["C"])
-    default_model = baseline.build_model(
-        allow_ferry=False,
-        use_overlap=False,
-        use_day_spacing=False,
+    Without a day-1 check F2 departs M at 240 flight minutes towards X,
+    where no check is possible; without a day-2 check F4 departs at 160.  Both
+    formulations therefore need checks on days 1 and 2.
+    """
+    day = 1440
+    path = _legacy_instance(
+        tmp_path, "legacy_back_to_back.json",
+        flights=[[0, "M", "M", 100, 140], [1, "M", "M", 300, 400],
+                 [2, "M", "X", day + 100, day + 180],
+                 [3, "X", "M", day + 300, day + 380],
+                 [4, "M", "X", 2 * day + 100, 2 * day + 220]],
+        costs=[[1], [1], [1], [1], [1]],
+        thresholds={"A": 150, "B": 100000, "C": 100, "D": 200},
+        durations={"A": 60, "B": 60, "C": 60, "D": 60},
+        initial={"A": {0: 100}},
     )
+    scheduler = MILP_Sheduler(str(path), enabled_checks=["A"])
+    scheduler.build_model(allow_ferry=False, c13_formulation=c13_formulation)
+    scheduler.print_report = lambda out_path=None, summary=None: None
+    result = scheduler.solve(solver_name="highs", time_limit=30, warm_start=False)
+    assert result["solution_loaded"]
+    events = scheduler.get_events()
+    assert sorted(e["day"] for e in events if e["type"] == "MAINT") == [1, 2]
+    assert _own_aircraft_overlaps(events) == []
 
-    explicit_baseline = MILP_Sheduler(str(fixture), enabled_checks=["C"])
-    explicit_model = explicit_baseline.build_model(
-        allow_ferry=False,
-        use_overlap=False,
-        use_day_spacing=False,
-        use_strong_maint_link=False,
+
+def test_legacy_unfinishable_calendar_check_is_reported(tmp_path):
+    path = _legacy_instance(
+        tmp_path, "legacy_unfinishable.json",
+        flights=[[0, "M", "M", 100, 200]],
+        costs=[[1]],
+        thresholds={"A": 100000, "B": 100000, "C": 30, "D": 200},
+        durations={"A": 60, "B": 60, "C": 20 * 1440, "D": 60},
+        initial={"C_Days": {0: 28}},
     )
-
-    assert len(list(default_model.c9)) == len(list(explicit_model.c9))
+    strict = MILP_Sheduler(str(path), enabled_checks=["C"])
+    strict.build_model(allow_ferry=False)
+    assert len(strict.maintenance_warnings) == 1
+    assert "--allow-checks-beyond-horizon" in strict.maintenance_warnings[0]
+    overrun = MILP_Sheduler(str(path), enabled_checks=["C"])
+    overrun.build_model(allow_ferry=False, allow_checks_beyond_horizon=True)
+    assert not overrun.maintenance_warnings
 
 
 def test_sparse_maintenance_domain_removes_infeasible_aircraft_arcs(tmp_path):
@@ -403,18 +495,21 @@ def test_empty_capacity_rows_are_skipped(tmp_path):
 
 
 def test_tight_c13_m_is_opt_in_and_interval_bounded():
+    """The tight day-window M applies to the split/paper C13 rows."""
     scheduler = MILP_Sheduler(str(SOURCE), enabled_checks=["A"])
 
     baseline = scheduler.build_model(
         allow_ferry=False,
         use_overlap=False,
         use_tight_c13_m=False,
+        c13_formulation="split",
     )
     tight_scheduler = MILP_Sheduler(str(SOURCE), enabled_checks=["A"])
     tight = tight_scheduler.build_model(
         allow_ferry=False,
         use_overlap=False,
         use_tight_c13_m=True,
+        c13_formulation="split",
     )
 
     assert len(list(baseline.c13)) == len(list(tight.c13))

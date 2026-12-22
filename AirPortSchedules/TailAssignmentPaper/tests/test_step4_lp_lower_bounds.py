@@ -92,7 +92,11 @@ class Step4WorkflowTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             apply_threads(SimpleNamespace(options={}), 'highs', 0)
 
-    def test_three_day_model_matches_gurobi_side_commit(self):
+    def test_three_day_model_differs_from_gurobi_side_commit_only_in_corrections(self):
+        """Commit 828d3f0 lacked own-aircraft blocking for legacy inputs and
+        the day-1 C13b window; with the same day-window split C13 (the
+        formulation of that commit) every other row and all variables still
+        match.  The exact C13 default is compared separately."""
         import subprocess
         from pyomo.environ import Binary, Constraint, NonNegativeReals, Var
         from src.model import MILP_Sheduler
@@ -109,27 +113,53 @@ class Step4WorkflowTests(unittest.TestCase):
         self.assertEqual(current.max_hour_check_deferral_days, 3)
         old_model = baseline.build_model(use_sparse_maint_aircraft_domain=False)
         new_model = current.build_model(use_sparse_maint_aircraft_domain=False,
-                                        objective='check_days')
-        old_variables = [(var.name, var.lb, var.ub, var.fixed) for var in old_model.component_data_objects(Var)]
-        new_variables = [(var.name, var.lb, var.ub, var.fixed) for var in new_model.component_data_objects(Var)]
-        self.assertEqual(old_variables, new_variables)
+                                        objective='check_days', c13_formulation='split')
+
+        def variables(model):
+            return {var.name: (var.lb, var.ub, var.fixed) for var in model.component_data_objects(Var)}
+
+        def fixed_untriggered_starts(model):
+            return {var.name for var in model.maintenance_start.values()
+                    if var.fixed and var.value == 0}
+
+        def without(attributes, names):
+            return {name: value for name, value in attributes.items() if name not in names}
+
+        def rows(model):
+            groups = {}
+            for row in model.component_data_objects(Constraint, active=True):
+                groups.setdefault(row.parent_component().name, set()).add(str(row.expr))
+            return groups
+
+        untriggered = fixed_untriggered_starts(new_model)
+        self.assertTrue(untriggered)
+        self.assertEqual(list(variables(old_model)), list(variables(new_model)))
+        self.assertEqual(without(variables(old_model), untriggered),
+                         without(variables(new_model), untriggered))
         self.assertEqual(str(old_model.obj.expr), str(new_model.obj.expr))
-        self.assertEqual([(row.name, str(row.expr)) for row in old_model.component_data_objects(Constraint)],
-                         [(row.name, str(row.expr)) for row in new_model.component_data_objects(Constraint)])
+
+        old_rows, new_rows = rows(old_model), rows(new_model)
+        changed = {group for group in set(old_rows) | set(new_rows)
+                   if old_rows.get(group) != new_rows.get(group)}
+        self.assertEqual(changed, {'c10', 'c11', 'c13b', 'c_check_occupancy',
+                                   'c_maintenance_intervals'})
+        self.assertLess(old_rows['c13b'], new_rows['c13b'])
+        self.assertNotIn('c_maintenance_intervals', old_rows)
+
         for variable in old_model.component_data_objects(Var):
             if variable.domain == Binary:
                 variable.domain = NonNegativeReals
                 variable.bounds = (0, 1)
         relax_integrality(new_model)
-        self.assertNotEqual([(var.name, var.lb, var.ub, var.fixed) for var in old_model.component_data_objects(Var)],
-                    [(var.name, var.lb, var.ub, var.fixed) for var in new_model.component_data_objects(Var)])
+        self.assertNotEqual(without(variables(old_model), untriggered),
+                            without(variables(new_model), untriggered))
         legacy_model = MILP_Sheduler(source).build_model(use_sparse_maint_aircraft_domain=False,
-                                                         objective='check_days')
+                                                         objective='check_days',
+                                                         c13_formulation='split')
         relax_integrality(legacy_model, legacy_unit_bounds=True)
-        self.assertEqual([(var.name, var.lb, var.ub, var.fixed) for var in old_model.component_data_objects(Var)],
-                 [(var.name, var.lb, var.ub, var.fixed) for var in legacy_model.component_data_objects(Var)])
-        self.assertEqual([(row.name, str(row.expr)) for row in old_model.component_data_objects(Constraint)],
-                 [(row.name, str(row.expr)) for row in legacy_model.component_data_objects(Constraint)])
+        self.assertEqual(without(variables(old_model), untriggered),
+                         without(variables(legacy_model), untriggered))
+        self.assertEqual(fixed_untriggered_starts(legacy_model), untriggered)
 
     def test_bounds_runner_lp_does_not_require_primal_loading(self):
         from experiments import run_strengthening_bounds as bounds
@@ -148,6 +178,26 @@ class Step4WorkflowTests(unittest.TestCase):
         self.assertFalse(solve.call_args.kwargs['load_solution'])
         self.assertEqual(row['objective'], 42)
         self.assertTrue(row['bound_validated'])
+
+    def test_bounds_runner_applies_explicit_highs_presolve(self):
+        from experiments import run_strengthening_bounds as bounds
+        from pyomo.environ import ConcreteModel, Var, Objective
+        model = ConcreteModel()
+        model.assignment = Var(initialize=0)
+        model.obj = Objective(expr=model.assignment)
+        scheduler = SimpleNamespace(build_model=lambda **_kw: model, flight_ids=[1],
+                                    aircraft_ids=[1], days=[1], z_var_count=0)
+        result = SimpleNamespace(termination_condition='optimal', objective_bound=42,
+                                 incumbent_objective=42)
+        solver = SimpleNamespace(options={})
+        with patch.object(bounds, 'MILP_Sheduler', return_value=scheduler), \
+                patch.object(bounds, 'SolverFactory', return_value=solver), \
+                patch.object(bounds, 'solve_and_load', return_value=(result, False, None)):
+            bounds.run_solve(Path('test.json'), 'baseline', 'lp', 'highs', None, 5, None,
+                             presolve='off', mip_rel_gap=0.0)
+        self.assertEqual(solver.options['presolve'], 'off')
+        self.assertEqual(solver.options['time_limit'], 5.0)
+        self.assertEqual(solver.options['mip_rel_gap'], 0.0)
 
     def test_bounds_only_does_not_load_lp_values(self):
         result = SimpleNamespace(termination_condition='optimal',
@@ -182,7 +232,7 @@ class Step4WorkflowTests(unittest.TestCase):
         eager = MILP_Sheduler(source)
         lazy = MILP_Sheduler(source, prepare_maintenance=False)
         self.assertFalse(lazy._maintenance_prepared)
-        self.assertEqual(lazy.c8_check_day_departures_feasible, {})
+        self.assertEqual(lazy.c8_escape_feasible, {})
         eager_routing = eager.build_model(use_maintenance=False)
         lazy_routing = lazy.build_model(use_maintenance=False)
         self.assertEqual(list(eager_routing.X), list(lazy_routing.X))

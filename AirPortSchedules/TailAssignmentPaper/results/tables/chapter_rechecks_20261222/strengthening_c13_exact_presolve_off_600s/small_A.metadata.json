@@ -1,0 +1,73 @@
+{
+  "commit": "0be056dce063c462680f41ed5b1c39dca91ee8f0",
+  "source_sha256": "369504ba65995125bb7ed89c95f3513b5468ab580d9f1812086780660003b4b5",
+  "python": "3.12.0",
+  "pyomo": "6.9.2",
+  "platform": "Windows-10-10.0.19045-SP0",
+  "processor": "AMD64 Family 23 Model 113 Stepping 0, AuthenticAMD",
+  "cpu_count": 12,
+  "solver_version": "(1, 14, 0)",
+  "threads": "solver default",
+  "inputs": {
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\step7_feasible_large_A\\DataCplex_density=0.65_p=8_h=14_test_0.json": "ea33776f1650ed75e850bde4149292ea4ef0f58852c650b9b16663583a585253",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\step7_feasible_large_A\\DataCplex_density=0.65_p=8_h=14_test_1.json": "981abe550a2cd7b3e5ea8561360de517775599a6197e2d67af7ccac7516af2a0",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\step7_feasible_large_A\\DataCplex_density=0.65_p=8_h=14_test_10.json": "54baa62ce45f794d26f600eafb5ae96ef701eeec5b2737dccead7202faa496c2",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\step7_feasible_large_A\\DataCplex_density=0.65_p=8_h=14_test_11.json": "59d2e7fc08df543056f3349d1b2e76f3d330cc65e69af1a5df804cfb17083db5",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\step7_feasible_large_A\\DataCplex_density=0.65_p=8_h=14_test_12.json": "6e8f92b9eccd50d016b70888e817ddb3540c948dbe9ed6e335e478557477c6a4",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\step7_feasible_large_A\\DataCplex_density=0.65_p=8_h=14_test_13.json": "5da8ea6a33a61853a5dfc7ae515d2740d71d1f6291d924358fd6d49b7bf1c06e",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\step7_feasible_large_A\\DataCplex_density=0.65_p=8_h=14_test_14.json": "ce16dc2a70a03427ad74ae00f8d10d6966e4082ce1135aaba209ddc0bb6b8c99",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\step7_feasible_large_A\\DataCplex_density=0.65_p=8_h=14_test_15.json": "41aa55a0e57d87ff5e21d9270763998ea924100ec0f4bbbb30b4ace8ecbc6865",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\step7_feasible_large_A\\DataCplex_density=0.65_p=8_h=14_test_16.json": "19ebbfd88793bdc131a9a3ed5154a18584405a4e001880aa90ca679aeb631a7a",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\step7_feasible_large_A\\DataCplex_density=0.65_p=8_h=14_test_17.json": "c65e201b5dfe143821be9e9a0568998b455545890477aeca5f3bf17f20fbaddd",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\step7_feasible_large_A\\DataCplex_density=0.65_p=8_h=14_test_18.json": "a01c5f5276f6e0647cc4917d5673d3c12b58c9db2a4791a644dc8d7bacde98ce",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\step7_feasible_large_A\\DataCplex_density=0.65_p=8_h=14_test_19.json": "bca4b91e2697fe285b2ef5f62cc4761cc0fa19afeea55d81d414f361bda6ac95",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\step7_feasible_large_A\\DataCplex_density=0.65_p=8_h=14_test_2.json": "9771d3a3826ff00c8271f0ba74693f09e61b47f6a3c51dc2c19c6ad6dc0a0910",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\step7_feasible_large_A\\DataCplex_density=0.65_p=8_h=14_test_3.json": "d4c508cf7a52255636d55290d99ad88b82b4b03a6962b1a802fd38cfb8fc7e97",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\step7_feasible_large_A\\DataCplex_density=0.65_p=8_h=14_test_4.json": "aa59efc2dc48372203cc6c623d0e2ce6107d12df853fd7b897e096bed7238206",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\step7_feasible_large_A\\DataCplex_density=0.65_p=8_h=14_test_5.json": "6e6bcdf785603f021d8f769d01fcc26b67c9e8d6c2fb5918f7365f5beed8fb8d",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\step7_feasible_large_A\\DataCplex_density=0.65_p=8_h=14_test_6.json": "4e0d82185d0bf48807a994413762ef105f05a04998604507f2d7a2cd8a9cc69e",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\step7_feasible_large_A\\DataCplex_density=0.65_p=8_h=14_test_7.json": "cb9545b0f1b8a1bcb6ac141b710c9a51593143eff04fbd871bff051fb7346fa3",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\step7_feasible_large_A\\DataCplex_density=0.65_p=8_h=14_test_8.json": "ff007bc56cc207dc73f921c9f2103a821f2e5804c34cd35afdefe2ecea7bc1fa",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\step7_feasible_large_A\\DataCplex_density=0.65_p=8_h=14_test_9.json": "4ffec0669585c6aa68cfa633ba7e8908dbf8daf20adf9c0aede0d5ee2c4e1137"
+  },
+  "config": {
+    "input_dir": "data\\step7_feasible_large_A",
+    "solver": "highs",
+    "executable": null,
+    "time_limit": 600,
+    "heuristic": "greedy+insertion",
+    "only_checks": "A",
+    "skip_heuristic": false,
+    "skip_lp": false,
+    "build_only": false,
+    "pattern": "DataCplex_density=0.65_p=8_h=14_test_*.json",
+    "max_hour_check_deferral_days": 3,
+    "tee": false,
+    "mode": "all",
+    "variant": "both",
+    "keepfiles": false,
+    "continue_on_solver_error": true,
+    "threads": null,
+    "presolve": "off",
+    "variants": {
+      "baseline": {
+        "c13_formulation": "exact",
+        "use_overlap": true,
+        "use_clique_overlap": false,
+        "use_sparse_maint_aircraft_domain": false,
+        "use_day_specific_maintenance_bounds": false,
+        "use_maint_reachability": false,
+        "use_strong_maint_conflicts": false
+      },
+      "combined": {
+        "c13_formulation": "exact",
+        "use_overlap": true,
+        "use_clique_overlap": true,
+        "use_sparse_maint_aircraft_domain": true,
+        "use_day_specific_maintenance_bounds": true,
+        "use_maint_reachability": false,
+        "use_strong_maint_conflicts": true
+      }
+    }
+  }
+}

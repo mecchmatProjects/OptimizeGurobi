@@ -1,0 +1,59 @@
+{
+  "commit": "0be056dce063c462680f41ed5b1c39dca91ee8f0",
+  "source_sha256": "02962372eb1850652c379ee87e3d7fa3a09d7caf11f60430693f7752eae632e7",
+  "python": "3.12.0",
+  "pyomo": "6.9.2",
+  "platform": "Windows-10-10.0.19045-SP0",
+  "processor": "AMD64 Family 23 Model 113 Stepping 0, AuthenticAMD",
+  "cpu_count": 12,
+  "solver_version": "(1, 14, 0)",
+  "threads": "solver default",
+  "inputs": {
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\fore_benchgen_v2\\tierM\\sma1_p8_h8_r1.json": "ad81c130bd5c6867f311a4f5c9b6f9f459b0fa33a03d82c1aa6344573d895ff3",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\fore_benchgen_v2\\tierM\\sma1_p8_h8_r2.json": "47a1a0da803cbf26248d5c1e5772f8197aa67741770f8c3b3265b6aeee75f45c",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\fore_benchgen_v2\\tierM\\sma1_p8_h8_r3.json": "6d785aa462e754e0239debe5b07c3c9e22a2c224b14997137576e4ff0f16109f",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\fore_benchgen_v2\\tierM\\sma1_p8_h8_r4.json": "989f87b263f35c73e26395c133589021ec330f74c52d83be777f66170768d402",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\fore_benchgen_v2\\tierM\\sma1_p8_h8_r5.json": "0b8f9c7321ec4060cd891d0237f8ba0f27ef305b561b923419e31c535cb0f65e"
+  },
+  "config": {
+    "input_dir": "data\\fore_benchgen_v2\\tierM",
+    "solver": "highs",
+    "executable": null,
+    "time_limit": 600,
+    "heuristic": "greedy+insertion",
+    "only_checks": "",
+    "skip_heuristic": false,
+    "skip_lp": false,
+    "build_only": false,
+    "pattern": "*.json",
+    "max_hour_check_deferral_days": 3,
+    "tee": false,
+    "mode": "all",
+    "variant": "both",
+    "keepfiles": false,
+    "continue_on_solver_error": true,
+    "threads": null,
+    "presolve": "off",
+    "mip_rel_gap": 0.0,
+    "variants": {
+      "baseline": {
+        "c13_formulation": "exact",
+        "use_overlap": true,
+        "use_clique_overlap": false,
+        "use_sparse_maint_aircraft_domain": false,
+        "use_day_specific_maintenance_bounds": false,
+        "use_maint_reachability": false,
+        "use_strong_maint_conflicts": false
+      },
+      "combined": {
+        "c13_formulation": "exact",
+        "use_overlap": true,
+        "use_clique_overlap": true,
+        "use_sparse_maint_aircraft_domain": true,
+        "use_day_specific_maintenance_bounds": true,
+        "use_maint_reachability": false,
+        "use_strong_maint_conflicts": true
+      }
+    }
+  }
+}

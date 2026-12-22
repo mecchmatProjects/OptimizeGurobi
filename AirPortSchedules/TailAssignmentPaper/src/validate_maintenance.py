@@ -1,24 +1,27 @@
 """Independent, post-hoc verification of maintenance-threshold compliance.
 
-Recomputes cumulative flight-hour accumulation directly from a SOLVED
-``MILP_Sheduler``'s raw ``x``/``y`` decision variables via a plain sequential
-walk over each aircraft's assigned flights -- NOT via the ``mega`` hierarchy
-variable and NOT by re-checking any of the model's own big-M constraint
-expressions (C13/C13b). This makes it independent of bugs in those
-constraints (e.g. the vacuous original Khaled et al. (2018) Eq. (13); see
-docs/model_math.tex, Lemma on Constraint (13)): if the MILP reports
-'optimal' but the *actual* flown schedule exceeds a check's flight-hour
-threshold between two real maintenance events, this script will flag it.
+Recomputes each aircraft's A/B flight-minute counter in continuous time from
+a SOLVED ``MILP_Sheduler``'s raw ``x`` and trigger (``z``/``w``) values via a
+plain sequential walk over the assigned flights -- NOT via ``mega``,
+``maintenance_start`` or any of the model's own C13 rows.  It is therefore
+independent of defects in those rows (the vacuous original Khaled et al.
+(2018) Eq. (13) and the incomplete day-window split pair; see
+docs/model_math.tex).
 
-Only the A/B (flight-hour) check types are validated here, since those are
-exactly the types governed by C13/C13b. C/D (calendar-day) checks are
-governed by a different constraint family (C12/C12b) and are out of scope
-for this script.
+Rule checked (departure + positioning): a flight may depart only while the
+minutes flown since the latest covering check, plus prior minutes before the
+horizon, are below the threshold, unless a covering check is triggered right
+after that flight.  A triggered check resets the counter at the trigger's
+arrival; the model grounds the aircraft from that arrival to the check end.
+With the check hierarchy enabled, a heavier check covers lighter ones.
+
+Only the A/B (flight-hour) types are validated.  C/D calendar types are
+governed by C12/C12b and are out of scope.
 
 Usage
 -----
     python src/validate_maintenance.py --data data/instances/FILE.json \\
-        [--solver cbc] [--use-paper-c13] [--no-check-hierarchy] \\
+        [--solver cbc] [--c13 exact|split|paper] [--no-check-hierarchy] \\
         [--disable-checks B C D] [--csv results/tables/validation_report.csv]
 
 Can also be used as a library::
@@ -39,7 +42,7 @@ from model import MILP_Sheduler, run_milp
 
 
 def _solved_flight_sequence(opt):
-    """Return {aircraft_id: [(day_departure, duration_minutes), ...]}.
+    """Return {aircraft_id: [flight_id, ...]} sorted by departure time.
 
     Only includes flights whose x[i, j] == 1 in the current (solved) model.
     """
@@ -48,36 +51,36 @@ def _solved_flight_sequence(opt):
     for i in m.F:
         for j in opt._x_aircrafts_for_flight(i):
             if pyo_value(m.x[i, j]) > 0.5:
-                fd = opt.flight_data[i]
-                seq[j].append((fd['day_departure'], fd['duration']))
+                seq[j].append(i)
+    for flights in seq.values():
+        flights.sort(key=lambda f: opt.flight_data[f]['departureTime'])
     return seq
 
 
-def _check_event_days(opt, aircraft, check):
-    """Return the first day of each contiguous y[j,d,check]==1 run.
-
-    A multi-day check keeps y=1 for every day it spans; only the first day
-    of each run is a genuine "check performed" event (subsequent days are
-    just the check's continuation, not a new reset point).
-    """
+def _solved_triggers(opt):
+    """Return {aircraft_id: {flight_id: {check, ...}}} of selected triggers."""
     m = opt.model
-    days_true = sorted(d for d in m.D if pyo_value(m.y[aircraft, d, check]) > 0.5)
-    events = []
-    prev = None
-    for d in days_true:
-        if prev is None or d != prev + 1:
-            events.append(d)
-        prev = d
-    return events
+    if opt.use_global_maint_trigger:
+        index_set, trigger = m.W, m.w
+    else:
+        index_set, trigger = m.Z, m.z
+    out = defaultdict(lambda: defaultdict(set))
+    for i, j, _day, c in index_set:
+        if pyo_value(trigger[i, j, _day, c]) > 0.5:
+            out[j][i].add(c)
+    return out
 
 
 def validate_solved_model(opt, tol=1e-6):
-    """Independently verify A/B flight-hour thresholds on a solved MILP_Sheduler.
+    """Verify A/B flight-minute thresholds on a solved MILP_Sheduler.
 
-    Returns a list of violation dicts (empty list means compliant).
+    Returns a list of violation dicts (empty list means compliant).  Each
+    violation names the flight that departs with an expired counter.
     """
     m = opt.model
     seq_by_ac = _solved_flight_sequence(opt)
+    triggers = _solved_triggers(opt)
+    hierarchy = getattr(opt, 'use_check_hierarchy', True)
     violations = []
 
     for j in m.P:
@@ -85,27 +88,24 @@ def validate_solved_model(opt, tol=1e-6):
         for c in opt.CHECK_LIST:
             if opt.check_days[c] is not None:
                 continue  # C/D calendar-day type: out of scope here
+            cover = set(opt.CHECK_HIERARCHY[c]) if hierarchy else {c}
             threshold_min = opt.check_hrs[c] * 60.0
-            prior_min = opt.init_check_hrs[c].get(j, 0.0) * 60.0
-            event_days = _check_event_days(opt, j, c)
-            boundaries = [None] + event_days + [None]
-            for k in range(len(boundaries) - 1):
-                lo, hi = boundaries[k], boundaries[k + 1]
-                window_min = sum(
-                    dur for (dep_day, dur) in flights
-                    if (lo is None or dep_day > lo) and (hi is None or dep_day <= hi)
-                )
-                cap = threshold_min - (prior_min if lo is None else 0.0)
-                if window_min > cap + tol:
+            counter = opt.init_check_hrs[c].get(j, 0.0) * 60.0
+            for f in flights:
+                checked_after = bool(triggers[j].get(f, set()) & cover)
+                if counter >= threshold_min - tol and not checked_after:
                     violations.append({
                         'aircraft': j,
                         'check': c,
-                        'window_start_day': lo,
-                        'window_end_day': hi,
-                        'accumulated_min': window_min,
-                        'threshold_min': cap,
-                        'excess_min': window_min - cap,
+                        'flight': f,
+                        'departure_min': opt.flight_data[f]['departureTime'],
+                        'counter_min': counter,
+                        'threshold_min': threshold_min,
+                        'excess_min': counter - threshold_min,
                     })
+                counter += opt.flight_data[f]['duration']
+                if checked_after:
+                    counter = 0.0
     return violations
 
 
@@ -113,15 +113,13 @@ def print_violations(violations, label=None):
     header = f"\n=== Maintenance validation{f' — {label}' if label else ''} ==="
     print(header)
     if not violations:
-        print("  PASS: 0 violations (all A/B flight-hour windows within threshold)")
+        print("  PASS: 0 violations (no A/B-expired departure)")
         return
     print(f"  FAIL: {len(violations)} violation(s) found")
     for v in violations:
-        lo = v['window_start_day'] if v['window_start_day'] is not None else 'horizon-start'
-        hi = v['window_end_day'] if v['window_end_day'] is not None else 'horizon-end'
-        print(f"    aircraft {v['aircraft']}  check {v['check']}  window ({lo}, {hi}]  "
-              f"flew {v['accumulated_min']:.1f} min > cap {v['threshold_min']:.1f} min  "
-              f"(excess {v['excess_min']:.1f} min)")
+        print(f"    aircraft {v['aircraft']}  check {v['check']}  flight {v['flight']} "
+              f"departs at {v['departure_min']:.0f} with counter {v['counter_min']:.1f} min "
+              f">= threshold {v['threshold_min']:.1f} min")
 
 
 def _main():
@@ -130,13 +128,16 @@ def _main():
     parser.add_argument('--data', required=True, help='JSON instance file to solve and validate')
     parser.add_argument('--solver', default='cbc', help='Pyomo solver name (default: cbc)')
     parser.add_argument('--time-limit', type=int, default=300)
+    parser.add_argument('--c13', dest='c13_formulation', default=None,
+                        choices=MILP_Sheduler.C13_FORMULATIONS,
+                        help="Flight-hour formulation to solve with (default 'exact').")
     parser.add_argument('--use-paper-c13', action='store_true',
-                        help='Solve with the original (buggy) Khaled et al. (2018) C13.')
+                        help="Alias for --c13 paper (original Khaled et al. (2018) C13).")
     parser.add_argument('--no-check-hierarchy', dest='use_check_hierarchy',
                         action='store_false')
     parser.add_argument('--no-existing-hrs', dest='use_existing_hrs',
                         action='store_false',
-                        help='Disable C13b (existing/prior-hours window) to isolate C13.')
+                        help='Ignore prior hours in the model (omits C13b in day modes).')
     parser.add_argument('--disable-checks', nargs='+', default=None, metavar='CHECK')
     parser.add_argument('--csv', default=None, help='Append a result row to this CSV file')
     parser.set_defaults(use_check_hierarchy=True, use_existing_hrs=True)
@@ -153,10 +154,12 @@ def _main():
         use_existing_hrs=args.use_existing_hrs,
         enabled_checks=enabled_checks,
         use_paper_c13=args.use_paper_c13,
+        c13_formulation=args.c13_formulation,
     )
 
     status = info.get('status') if isinstance(info, dict) else str(info)
-    label = f"{args.data}  (paper_c13={args.use_paper_c13})  status={status}"
+    formulation = getattr(opt, 'c13_formulation', args.c13_formulation)
+    label = f"{args.data}  (c13={formulation})  status={status}"
 
     if status != 'optimal':
         print(f"\n=== Maintenance validation — {label} ===")
@@ -176,17 +179,17 @@ def _main():
         with open(args.csv, 'a', newline='', encoding='utf-8') as f:
             w = csv.writer(f)
             if write_header:
-                w.writerow(['data', 'use_paper_c13', 'solver_status', 'n_violations',
-                            'aircraft', 'check', 'window_start_day', 'window_end_day',
-                            'accumulated_min', 'threshold_min', 'excess_min'])
+                w.writerow(['data', 'c13_formulation', 'solver_status', 'n_violations',
+                            'aircraft', 'check', 'flight', 'departure_min',
+                            'counter_min', 'threshold_min', 'excess_min'])
             if violations:
                 for v in violations:
-                    w.writerow([args.data, args.use_paper_c13, status, len(violations),
-                                v['aircraft'], v['check'], v['window_start_day'],
-                                v['window_end_day'], v['accumulated_min'],
+                    w.writerow([args.data, formulation, status, len(violations),
+                                v['aircraft'], v['check'], v['flight'],
+                                v['departure_min'], v['counter_min'],
                                 v['threshold_min'], v['excess_min']])
             else:
-                w.writerow([args.data, args.use_paper_c13, status, 0,
+                w.writerow([args.data, formulation, status, 0,
                             '', '', '', '', '', '', ''])
 
 

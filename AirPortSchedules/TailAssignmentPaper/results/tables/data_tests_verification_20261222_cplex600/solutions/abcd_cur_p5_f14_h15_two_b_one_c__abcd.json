@@ -1,0 +1,45 @@
+{
+ "test_id": "abcd_cur_p5_f14_h15_two_b_one_c",
+ "policy": "abcd",
+ "status": "optimal",
+ "objective": 14000.0,
+ "assignment": {
+  "3": 0,
+  "8": 0,
+  "10": 0,
+  "11": 0,
+  "1": 1,
+  "9": 1,
+  "12": 1,
+  "2": 2,
+  "13": 2,
+  "14": 2,
+  "4": 3,
+  "6": 3,
+  "7": 3,
+  "5": 4
+ },
+ "maintenance_events": [
+  {
+   "tail": 0,
+   "check": "B",
+   "day": 1,
+   "start": 300.0,
+   "end": 3180.0
+  },
+  {
+   "tail": 1,
+   "check": "B",
+   "day": 1,
+   "start": 260.0,
+   "end": 3140.0
+  },
+  {
+   "tail": 2,
+   "check": "C",
+   "day": 1,
+   "start": 280.0,
+   "end": 20440.0
+  }
+ ]
+}

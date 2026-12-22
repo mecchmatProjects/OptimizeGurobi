@@ -27,14 +27,17 @@ rule would change the comparison problem and is not part of this proposal.
 For an unambiguous reference, the equivalence claim in this chapter concerns
 the default full-maintenance profile of \texttt{MILP\_Sheduler}: hard coverage;
 aircraft-indexed sparse $z$ variables; day-specific $y$ and $\gamma$ bounds;
-C2--C3 and interval-clique overlap enabled; capacity, hierarchy, C12, C12b,
-C13b and corrected split C13 enabled; three-day A/B deferral; global
-$M_{\mathrm{BIG}}=9{,}999{,}999$ for C13/C13b; and the default weak C9 link.
-The C14b duration constant is $M_{\mathrm{C14b}}=\max_c K_c^{\mathrm{dur}}+1$.
-The global-trigger, soft-coverage, no-capacity, reachability, tight-C13-$M$,
-original-paper-C13, strong-link, strong-conflict and sanity-fixing options are
-disabled. The documented compatibility C15 component is empty; C8 supplies
-the maintenance-flight blocking rows. Any experiment with another option set
+C2--C3 and interval-clique overlap enabled; \corrected{C8 together with the
+interval blocking rows~\eqref{eq:no_flight_during_maintenance}; the aggregated
+trigger link~\eqref{eq:strong_trigger_link_hier}; capacity charged on every
+day a check occupies; hierarchy, check occupancy, C12 and C12b; the exact
+minute-level C13 of Section~\ref{sec:c13_exact}; three-day A/B deferral; and
+the early-check objective with penalty 5 per minute.}
+The global-trigger, soft-coverage, no-capacity, reachability,
+\corrected{day-window C13 (\texttt{--c13 paper} or \texttt{split}, with C13b
+and the tight-C13-$M$ option)}, strong-conflict and sanity-fixing options are
+disabled. The documented compatibility C15 component is empty; C8
+\corrected{and the interval rows supply} the maintenance-flight blocking rows. Any experiment with another option set
 requires the corresponding local set and coefficient definitions to change.
 
 \section{Literature review and positioning}
@@ -141,20 +144,20 @@ excluded from $\mathcal Q_j$ and retained in the master.
 Constraint group & Owner & Meaning \\
 \midrule
 C1 & Master & Hard exact coverage of every flight \\
-C10 & Master & Shared station/day capacity across tails and check types \\
+C10 & Master & Shared station/day capacity across tails and check types\corrected{, on every day a check occupies} \\
 C2--C3 & Tail pricing & Per-aircraft equipment flow and minimum turn \\
 Overlap & Tail pricing & Per-aircraft temporal clique rows \\
-C8 & Tail pricing & Same-day blocking and deferred-trigger escape blocking \\
-C9 & Tail pricing & Default weak trigger/assignment link, exactly as coded \\
-C11 & Tail pricing & Per-tail/day/check sum of triggers equals $y_{jdc}$ \\
+C8, interval & Tail pricing & \corrected{Station blocking on the trigger day, and blocking of every flight of the tail from the trigger arrival to the end of the check} \\
+C9 & Tail pricing & \corrected{Aggregated link $\sum_d z_{ijdc}\le x_{ij}$} \\
+C11 & Tail pricing & \corrected{Per-tail/day/check sum of triggers equals the maintenance-start variable} \\
 Hierarchy & Tail pricing & $\gamma$ equalities from the selected checks \\
 C12, C12b & Tail pricing & Calendar spacing and initial calendar deadline \\
-C13, C13b & Tail pricing & Split hour rows and pre-horizon accumulated hours \\
-C14, C14b & Tail pricing & At most one check/day and multi-day duration \\
+C13 & Tail pricing & \corrected{Exact minute-level counters, levels and departure rows; prior hours enter the initial level} \\
+C14, occupancy & Tail pricing & \corrected{At most one check per day; a check occupies its full duration and ends in the horizon} \\
 C15 & No rows & Empty compatibility component; C8 performs blocking \\
-Start links & Tail pricing & $s_{jdc}$ detects $y_{jdc}$ starts for objective cost \\
+Start links and occupancy & Tail pricing & \corrected{The maintenance-start variable drives $y_{jdc}$ occupancy and the objective cost} \\
 Variable domains & Tail pricing & Sparse $X,Z$, binary domains and day-specific zero bounds \\
-Objective & Tail pricing & Assignment cost plus maintenance-start penalty \\
+Objective & Tail pricing & Assignment cost plus \corrected{early-check penalty from tail-local counters} \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -162,17 +165,23 @@ Objective & Tail pricing & Assignment cost plus maintenance-start penalty \\
 The table is the decomposition claim, row by row: every nonempty original
 row other than C1 and C10 is copied without changing its index sets,
 coefficients, sense or bounds into exactly one tail block. For example, C9
-uses the implementation's default weak link: for C/D checks it links the
-assignment to the first candidate trigger day, not the stronger sum-over-days
-link. The sparse $Z$ domain, impossible-state upper bounds and hierarchy bounds
+\corrected{is the aggregated link over all candidate trigger days, and each
+interval blocking row contains the trigger and the assignments of a single
+aircraft}. The sparse $Z$ domain, impossible-state upper bounds and hierarchy bounds
 are also part of that block, not merely optional presolve. C15 has no active
 rows, so it contributes nothing to either block.
+
+\corrected{In the default profile, C13 consists of the exact
+rows~\eqref{eq:c13_exact_cum}--\eqref{eq:c13_exact_departure}. Their
+variables $S_{je}$ and $L_{jck}$, and every row, are indexed by one aircraft,
+so they belong to its tail block. The day-window comparison profiles are
+equally tail-local; for reference, the split profile is stated next.}
 
 For clarity, let $H_{jdd'}^c$ be the assigned flight-minute accumulation
 in a C13 interval, let $Y_{jdd'}^c$ be the sum of intervening hierarchy reset
 indicators, and let $T_c=60H_c$ be the flight-hour threshold in minutes when
-the input threshold $H_c$ is expressed in hours. Under the selected default
-profile, C13 uses the single global constant $M_{\mathrm{BIG}}=9{,}999{,}999$,
+the input threshold $H_c$ is expressed in hours. Under the \corrected{split
+profile (\texttt{--c13 split})}, C13 uses the single global constant $M_{\mathrm{BIG}}=9{,}999{,}999$,
 not the optional interval-specific tightening. The reference split rows are
 \begin{align}
  H_{jdd'}^c&=\sum_{i\in\mathcal F_{d,d'}:(i,j)\in X}t_i x_{ij},\\
@@ -227,12 +236,20 @@ Define the coverage coefficient and full pattern cost by
 \begin{align}
  a_{ijr}&=x_{ij}^r,\\
  C_{jr}&=\sum_{i\in\mathcal F:(i,j)\in X}c_{ij}x_{ij}^r
-       +100\sum_{d\in\mathcal D}\sum_{c\in\mathcal C}
-                    K_c^{\mathrm{dur}}s_{jdc}^r.
+       +\corrected{\rho\,E_j(v_j^r)}.
  \label{eq:bp_cost_coverage}
 \end{align}
+\begingroup\color{blue}
+Here $\rho=5$ is the early-check penalty and $E_j(v_j)$ the early-check
+minutes of tail $j$: for each performed check, its limit minus the counter at
+the check. The counters are continuous variables of tail $j$, bounded above by
+rows of that tail only, and the objective raises them to the elapsed amount, so
+$E_j$ depends on the local vector alone. The historical alternative
+(\texttt{--objective check\_days}) replaces $\rho E_j$ by
+$100\sum_{d}\sum_{c}K_c^{\mathrm{dur}}s_{jdc}^r$.
+\endgroup
 Here $s_{jdc}$ is the binary maintenance-start variable and
-$K_c^{\mathrm{dur}}$ is the check duration in days. The compact objective
+$K_c^{\mathrm{dur}}$ is the check duration in days. \corrected{That alternative}
 charges 100 times the full check duration for each start. The local start-link
 rows include $s_{jdc}\le y_{jdc}$ and
 $s_{jdc}\ge y_{jdc}-y_{j,d-1,c}$ (with $s_{jdc}\ge y_{jdc}$ on the first
@@ -248,21 +265,21 @@ input flight row, not an assumption that identifiers are one-based. For any
 candidate local vector $v_j$, write its complete objective contribution as
 $f_j(v_j)$; thus $C_{jr}=f_j(v_j^r)$.
 
-Let $\mathcal I_{dc}=\{i:d\in D(i,c)\}$ be the trigger flights returned by
-the implementation's day/check index, and let
-$\mathcal F_m(k,d)=\{i:\operatorname{dest}(i)=k,
-\operatorname{arrivalDay}(i)\le d\}$. The exact trigger set for C10 is
-$\mathcal T_{kdc}=\mathcal I_{dc}\cap\mathcal F_m(k,d)$. Only instantiated
-aircraft/flight trigger indices are included. For a fixed-tail pattern $r$,
-the capacity coefficient is
+\begingroup\color{blue}
+Let $\ell_c\geq1$ be the number of days a check of type $c$ occupies. Only
+instantiated aircraft/flight trigger indices are included. For a fixed-tail
+pattern $r$, the capacity coefficient is
 \begin{equation}
- b_{kdjr}=\sum_{c\in\mathcal C}\sum_{i\in\mathcal T_{kdc}}
-                    \mathbf 1\{(i,j,d,c)\in Z\}z_{ijdc}^r.
+ b_{kdjr}=\sum_{c\in\mathcal C}
+   \sum_{\substack{d_0\in\mathcal D\\ d_0\leq d\leq d_0+\ell_c-1}}
+   \sum_{\substack{i:\,\operatorname{dest}(i)=k\\ (i,j,d_0,c)\in Z}}
+   z_{ijd_0c}^r.
  \label{eq:bp_capacity_coefficient}
 \end{equation}
-This reproduces C10's trigger/start accounting. It does not silently charge
-capacity on every occupied day of a multi-day check. Local duration blocking
-continues to be enforced by C14b and the other retained rows. Denote the
+This reproduces C10, which charges one slot at the trigger station on every
+day the check occupies. The duration itself is enforced locally by the
+occupancy rows.
+\endgroup Denote the
 reference capacity by $K_{kd}$; when the input has a station-wide constant,
 $K_{kd}=K_k$ for every day.
 

@@ -31,10 +31,11 @@ from pyomo.environ import Constraint
 CONSTRAINT_GROUPS = [
     "c1",           # flight coverage (always active; disabling = trivial feasibility)
     "c23",          # equipment continuity + turn time
-    "c8",           # maintenance blocks subsequent same-day flights
-    "c9",           # maintenance requires assignment (z <= x)
+    "c8",           # trigger airport: wait/escape and in-window departures
+    "c_maintenance_intervals",  # no own flight from trigger arrival to check end
+    "c9",           # maintenance requires assignment (sum_d z <= x)
     "c10",          # maintenance airport capacity
-    "c11",          # link z -> y (aggregation)
+    "c11",          # link z -> check start
     "c_hierarchy",  # check hierarchy (D resets C/B/A, etc.)
     "c12",          # calendar-day spacing (C/D checks)
     "c12b",         # initial-days enforcement
@@ -42,8 +43,7 @@ CONSTRAINT_GROUPS = [
     "c13",          # flight-hour accumulation (A/B checks)  ← paper constraint (13)
     "c13b",         # pre-horizon accumulated-hours (extension)
     "c14",          # at most one check type per aircraft per day
-    "c14b",         # multi-day check duration (consecutive days)
-    "c15",          # no flights during active maintenance window
+    "c_check_occupancy",  # check occupies consecutive days; ends in horizon
     "c_overlap",    # non-overlapping flight constraint
 ]
 

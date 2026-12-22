@@ -1,7 +1,7 @@
 This chapter evaluates the compact aircraft-routing and maintenance model and
  the executable heuristic methods introduced in Chapters~\ref{ch:maintenance}--
 \ref{ch:heuristics}. The computational study has two purposes. First, it
-checks that the corrected formulation and the A/B/C/D hierarchy behave as
+checks that \corrected{the forms of Constraint~(13)} and the A/B/C/D hierarchy behave as
 intended on controlled boundary cases. Second, it compares the solution quality,
 coverage, model size, and runtime of exact and heuristic methods under increasing
 routing and maintenance pressure. The chapter distinguishes measured results
@@ -10,6 +10,22 @@ Figures~\ref{fig:computational_runtime_instance_plot},
 \ref{fig:computational_runtime_distribution_plot}, and
 \ref{fig:computational_modes_tradeoff_plot} provide the main comparative
 visual evidence for runtime behavior and mode-level trade-offs.
+
+\recheck{POST-CORRECTION EXPERIMENTS: include the metadata-aware input under
+\path{data/test_check1/}, file \path{sd07_p10_f196_h7_r1.json}, and run
+\path{ld07_p30_f574_h7_r1.json} with the corrected model; audit
+trigger ownership and flight/check overlaps for both. An earlier run of the
+first input was feasible but time-limited (1,804.68 s, 9.5847\% gap); it is not
+a current optimality certificate. The sensitivity, hierarchy-suite, LP-bound,
+tournament, semantic-alignment, and hard/soft-coverage results below have now
+been rerun with the exact minute-level Constraint~(13) in
+Section~\ref{sec:c13_exact}; their fresh CSVs and figures are archived under
+\path{results/tables/chapter_rechecks_20261222/}. The current
+\texttt{Thesis/code} data package contains no declared-basis inputs, so its
+legacy results are regression checks only and do not validate metadata-aware
+maintenance. Historical CSVs remain preserved separately from the fresh runs.
+Tables~\ref{tab:c13_anchor} and~\ref{tab:c13_loophole} already use the
+current code.}
 
 \section{Scope and limitations}
 \label{sec:computational_scope}
@@ -27,11 +43,11 @@ The statistical evidence is also limited. No confidence intervals, repeated
 random-seed replications, or formal significance tests were performed for the
 reported comparisons; the computational conclusions therefore reflect the tested
 families and solver protocol rather than a broad probabilistic statement about
-out-of-sample airline operations. In particular, the strengthening result is
-framed as \emph{validated family evidence}: it supports the claim that the
-combined formulation improves the tested feasible family under its declared
-solver configuration, without implying universal superiority across all instance
-classes or all airline schedules. \textit{The historical strengthening bounds in
+out-of-sample airline operations. \corrected{The latest strict rerun is
+framed as mixed, validated family evidence: it records no $z$ reduction, a
+combined-LP objective improvement only on Medium r4--r5, and mixed runtime
+effects. It does not support a uniform strengthening or speedup claim.}
+\textit{The strengthening bounds in
 Chapter~\ref{ch:strengthening} use HiGHS. New CPLEX 12.9 LP evidence is reported
 under separate capped/uncapped protocols and does not retrospectively replace
 these historical measurements. The old 32-bit CPLEXamp memory failures are
@@ -43,9 +59,9 @@ software/resource outcomes, not model infeasibility certificates.}
 The study is organised around the following questions:
 
 \begin{enumerate}
-    \item Does the corrected endpoint-anchored formulation of Constraint~(13)
-    preserve feasibility and strengthen the relaxation on maintenance-active
-    instances?
+    \item \corrected{Which forms of Constraint~(13) accept schedules that break
+    the flight-hour limit, and what does the exact minute-level form cost in
+    model size and solve time?}
     \item How do the number of flights, aircraft, maintenance constraints, and
     station capacities affect MILP model size, solve status, runtime, and
     optimality certification?
@@ -234,7 +250,7 @@ heuristic-versus-MILP quality comparison because it avoids conflating algorithmi
 failure with an accidentally infeasible random input.
 
 The fourth family is a certified synthetic full-hierarchy benchmark generated
-by 	exttt{src/fore	extunderscore benchgen.py}. It constructs balanced daily
+by \texttt{src/fore\textunderscore benchgen.py}. It constructs balanced daily
 flight topologies, controlled A/B/C/D maintenance periods, and a complete
 reference assignment. The application-compatible profile uses the published
 minimum-turn parameter, one-based flight identifiers, single-day maintenance
@@ -242,7 +258,7 @@ durations, and post-arrival maintenance events. Each reference certificate is
 validated first for route continuity, capacity, and threshold compliance and
 then by fixing its $x$, $z$, $y$, and $\gamma$ values in the corrected Pyomo
 model and checking every active constraint. The versioned files, certificates,
-and SHA-256 manifests are stored in 	exttt{data/fore	extunderscore benchgen	extunderscore v2/}.
+and SHA-256 manifests are stored in \texttt{data/fore\textunderscore benchgen\textunderscore v2/}.
 This family is currently a correctness and semantic-alignment fixture; no
 comparative runtime claim is made until a pre-specified replicated experiment
 grid has been completed.
@@ -373,9 +389,15 @@ therefore reported separately.
 
 The 25-instance density--complexity matrix provides a different result. The
 reported bounded local-search refinement improves the greedy objective by a
-mean of 12.7\% across the matrix, while the associated MILP runs reach their
-configured solver limit on all 25 random-grid cells. This is evidence of
-scalable heuristic improvement, not evidence of a 12.7\% optimality gap. The
+mean of 12.7\% across the matrix. \corrected{The strict-coverage MILP is
+infeasible on all 25 cells, with and without maintenance. In every file some
+airport has more departures than aircraft that can reach it in time, even with
+a zero turn time and no ferry flights, and CPLEX~12.9 proves the routing-only
+model infeasible in at most 1.1~seconds. The archived MILP runs of this matrix,
+recorded as reaching the solver limit, had terminated with an error and
+without a solution.} The 12.7\% is therefore evidence of heuristic improvement
+on instances in which some flights must stay unassigned, not evidence of an
+optimality gap. The
 exact-feasible family supports MILP certification and controlled heuristic
 cost comparisons; strict heuristic optimality gaps still require aligned
 objective and feasible-set semantics. The larger random family supports
@@ -435,30 +457,32 @@ The available LP-bound results provide a useful comparison between the
 classical assignment formulation and the integrated maintenance formulation.
 The model size increases substantially when maintenance constraints are active,
 although the number of binary variables may remain unchanged because the index
-sets are created for the same aircraft and flight universe. For example, the
-curated no-maintenance instance has 872 variables and 70 constraints in the
-classical form, versus 872 variables and 1,806 constraints in the integrated
-formulation. The capacity-bottleneck instance grows from 32 to 1,234
-constraints, and the hierarchy instance from 85 to 2,445 constraints.
+sets are created for the same aircraft and flight universe. In the corrected
+LP rerun, the no-maintenance instance has 56 variables and 70 constraints in
+the classical form, versus 1,244 variables and 2,674 constraints in the
+integrated formulation. The capacity-bottleneck instance grows from 32 to
+1,990 constraints, and the hierarchy instance from 77 to 3,412 constraints.
 
 \begin{table}[t]
 \centering\small
-\caption{Measured LP relaxation bounds from the repository results
-\texttt{step4\_lp\_lower\_bounds.csv}. A blank status or bound indicates that
-the corresponding run ended in an error rather than a certified LP result.}
+\caption{Corrected-model LP relaxation bounds from HiGHS runs with a 30-second
+limit, exact C13, and the default three-day A/B deferral cap. Curated and random
+records are preserved in
+\protect\path{results/tables/chapter_rechecks_20261222/lp_anchor_curated.csv} and
+\protect\path{results/tables/chapter_rechecks_20261222/lp_anchor_random.csv}.}
 \label{tab:milp_lp_anchor}
 \begin{tabular}{lrrrrrr}
 \toprule
 Instance & $P$ & $F$ & Formulation & Vars & Cons. & LP bound \\
 \midrule
-ABCD no maintenance & 4 & 14 & classical & 872 & 70 & 14,000.0 \\
-ABCD no maintenance & 4 & 14 & integrated & 872 & 1,806 & 14,000.0 \\
-Capacity bottleneck & 3 & 8 & classical & 648 & 32 & 8,000.0 \\
-Capacity bottleneck & 3 & 8 & integrated & 648 & 1,234 & 8,000.013 \\
-Check hierarchy & 4 & 13 & classical & 1,092 & 85 & 13,000.0 \\
-Check hierarchy & 4 & 13 & integrated & 1,092 & 2,445 & 13,000.010 \\
-Random grid ($\rho=0.5$) & 10 & 64 & classical & 14,540 & 3,582 & 827,659.0 \\
-Random grid ($\rho=0.5$) & 10 & 64 & integrated & 14,540 & 42,899 & 827,659.026 \\
+ABCD no maintenance & 4 & 14 & classical & 56 & 70 & 14,000.0 \\
+ABCD no maintenance & 4 & 14 & integrated & 1,244 & 2,674 & 14,000.0 \\
+Capacity bottleneck & 3 & 8 & classical & 24 & 32 & 8,000.0 \\
+Capacity bottleneck & 3 & 8 & integrated & 843 & 1,990 & 8,000.0 \\
+Check hierarchy & 4 & 13 & classical & 52 & 77 & 13,000.0 \\
+Check hierarchy & 4 & 13 & integrated & 1,368 & 3,412 & 13,000.0 \\
+Random grid ($\rho=0.5$) & 10 & 64 & classical & 1,020 & 1,672 & 827,758.0 \\
+Random grid ($\rho=0.5$) & 10 & 64 & integrated & 17,520 & 40,579 & 827,758.0 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -474,187 +498,247 @@ status must be reported.
 \label{subsec:computational_hierarchy_suite}
 
 The complete curated hierarchy suite provides a complementary feasibility
-cross-section. Table~\ref{tab:hierarchy_batch} is transcribed from
-\texttt{results/tables/\_batch\_hierarchy\_highs.csv}. It reports the
+cross-section. Table~\ref{tab:hierarchy_batch} reports the corrected-model
 integrated MILP status, objective where a feasible optimum exists, model size,
-and solver runtime for every curated instance. The infeasible cases are part of
-the evidence: they identify maintenance combinations that cannot support full
-flight coverage under the selected operational assumptions.
+and wall-clock runtime for every curated instance. The fresh HiGHS batch used a
+120-second limit per case and is preserved at
+\path{results/tables/chapter_rechecks_20261222/_batch_hierarchy_corrected.csv}.
 
 \begin{table}[t]
 \centering\scriptsize
-\caption{Curated hierarchy-suite MILP results from the stored HiGHS batch
-results. Runtime values belong to this backend and are not pooled with archived
+\caption{Curated hierarchy-suite results from the corrected-model HiGHS batch.
+Wall-clock values are end-to-end batch times and are not pooled with archived
 CPLEX measurements.}
 \label{tab:hierarchy_batch}
 \begin{tabular}{lrrrrrr}
 \toprule
 Instance & $F$ & Status & Objective & Vars & Cons. & Wall (s) \\
 \midrule
-ABCD no maintenance & 14 & optimal & 14,000 & 872 & 1,806 & 1.96 \\
-ABCD capacity bottleneck & 8 & optimal & 8,300 & 648 & 1,234 & 2.08 \\
-ABCD check hierarchy & 13 & optimal & 14,700 & 1,092 & 2,445 & 2.11 \\
-ABCD near threshold & 20 & optimal & 21,100 & 2,232 & 5,280 & 2.58 \\
-ABCD all checks & 9 & infeasible & -- & 709 & 1,117 & 1.79 \\
-ABCD multi-check & 16 & infeasible & -- & 808 & 1,038 & 1.89 \\
-ABCD two-B-one-C & 14 & infeasible & -- & 2,530 & 6,261 & 2.57 \\
+ABCD no maintenance & 14 & optimal & 14,000 & 1,244 & 2,674 & 2.64 \\
+ABCD capacity bottleneck & 8 & optimal & 8,000 & 843 & 1,990 & 2.57 \\
+ABCD check hierarchy & 13 & optimal & 13,000 & 1,368 & 3,412 & 2.82 \\
+ABCD near threshold & 20 & infeasible & -- & 2,646 & 6,293 & 3.99 \\
+ABCD all checks & 9 & optimal & 28,400 & 658 & 1,152 & 5.02 \\
+ABCD multi-check & 16 & optimal & 35,400 & 634 & 1,250 & 2.64 \\
+ABCD two-B-one-C & 14 & optimal & 14,000 & 2,745 & 7,999 & 3.66 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Four of the seven curated cases are solved to optimality and three are proved
-infeasible. This is a deliberately selected semantic test suite rather than a
-random sample, so the proportions must not be interpreted as estimates of fleet
-feasibility. Their value is diagnostic: the suite exercises capacity,
-hierarchy, threshold, and multi-check behavior in instances small enough to
-inspect and reproduce.
+Six of the seven curated cases are solved to optimality, while the
+near-threshold case is proved infeasible under the corrected model. This is a
+deliberately selected semantic test suite rather than a random sample, so the
+proportions must not be interpreted as estimates of fleet feasibility. The
+all-checks, multi-check, and two-B-one-C cases now have feasible optima; their
+results are diagnostic evidence for the corrected occupancy and hierarchy
+constraints, not fleet-level feasibility estimates.
 
 \subsection{Sensitivity to thresholds, durations, and capacity}
 
-The existing sensitivity results contain 60 controlled perturbations over four
-curated instances: no-maintenance, capacity-bottleneck, near-threshold, and
-hierarchy cases. On the no-maintenance instance, changing thresholds
-does not change the objective or model size, as expected. On the capacity and
-near-threshold cases, threshold reductions can change the status from optimal
-to infeasible, while duration changes alter both the number of constraints and
-runtime. For example, the near-threshold instance is optimal at the baseline
-threshold and at 150--200\% scaling, but is reported infeasible at 25--75\%.
-This result demonstrates that maintenance parameters affect feasibility in a
-discontinuous way; runtime alone is not a sufficient sensitivity measure.
+The corrected-model sensitivity rerun contains 60 controlled perturbations over
+four curated instances: no-maintenance, capacity-bottleneck, near-threshold, and
+hierarchy cases. With thresholds varied, the no-maintenance, capacity-bottleneck,
+and hierarchy cases remain optimal with unchanged objectives. The
+near-threshold case is infeasible from 25\% through the baseline 100\% threshold,
+and becomes optimal at 150--200\%. Duration changes also produce
+instance-dependent feasibility transitions, including infeasibility at longer
+durations on the capacity-bottleneck and hierarchy cases.
 
 \begin{table}[t]
 \centering\small
-\caption{Selected sensitivity results from \texttt{step5\_sensitivity\_analysis.csv}.}
+\caption{Selected results from the corrected-model 60-case sensitivity rerun
+(\protect\path{results/tables/chapter_rechecks_20261222/step5_sensitivity_analysis.csv});
+HiGHS, 120-second limit per solve.}
 \label{tab:sensitivity_anchor}
 \begin{tabular}{llrrrr}
 \toprule
 Instance & Perturbation & Vars & Cons. & Status & Objective \\
 \midrule
-No maintenance & Thresholds 25\% & 872 & 1,806 & optimal & 14,000 \\
-No maintenance & Durations 200\% & 872 & 1,842 & optimal & 14,000 \\
-Capacity bottleneck & Thresholds 50\% & 648 & 1,234 & infeasible & -- \\
-Capacity bottleneck & Thresholds 150\% & 648 & 1,234 & optimal & 8,000 \\
-Near threshold & Thresholds 50\% & 2,232 & 5,280 & infeasible & -- \\
-Near threshold & Thresholds 150\% & 2,232 & 5,278 & optimal & 20,000 \\
+No maintenance & Thresholds 25\% & 1,244 & 2,674 & optimal & 14,000 \\
+No maintenance & Durations 200\% & 1,244 & 2,726 & optimal & 14,000 \\
+Capacity bottleneck & Thresholds 50\% & 843 & 1,993 & optimal & 8,000 \\
+Capacity bottleneck & Thresholds 150\% & 843 & 1,969 & optimal & 8,000 \\
+Near threshold & Thresholds 50\% & 2,646 & 6,298 & infeasible & -- \\
+Near threshold & Thresholds 150\% & 2,646 & 6,256 & optimal & 20,000 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Across the 60 sensitivity runs, threshold scaling is the dominant factor: low
-threshold values create feasibility failures on two of the four instances and
-alter the objective on three. Duration scaling is instance-dependent and
-produces a high-side feasibility cliff on the hierarchy case. Capacity changes
-matter primarily when the underlying station topology has removable slot
-slack; instances already limited to one maintenance slot are less sensitive to
-further reductions. Model-size ratios remain close to the baseline, from
-approximately 0.97 to 1.02, and all recorded runtimes remain below 1.1 seconds.
-The principal observed effect is therefore a discrete feasibility transition,
-not a gradual runtime increase.
+Across the 60 sensitivity runs, threshold scaling produces four infeasible
+outcomes, all on the near-threshold instance at 25--100\%; every feasible
+threshold variant retains its instance's objective. Duration scaling produces
+nine infeasible outcomes: five on the near-threshold instance and two each on
+the capacity-bottleneck and hierarchy cases at 150--200\%. All four capacity
+variants of the near-threshold instance remain infeasible, while the other
+instances remain optimal with unchanged objectives. Model-size ratios range
+from 0.972 to 1.019, and HiGHS runtimes range from 0.21 to 0.99 seconds. These
+results show discrete, instance-specific feasibility transitions rather than a
+general objective or runtime trend.
 
 \section{Constraint (13) and hierarchy validation}
 \label{sec:computational_c13}
+\label{sec:c13_experiment}
 
-The corrected formulation is evaluated by matched runs in which only the C13
-implementation is changed. The paper version uses the original single
-constraint; the corrected version uses the two endpoint-anchored inequalities
-from Chapter~\ref{ch:maintenance}. The purpose of the experiment is not to
-expect a different objective on every instance. It is to test the specific
-logical configuration in which the original big-$M$ expression can make a
-flight-hour bound vacuous.
+\begingroup\color{blue}
+Three forms of the flight-hour constraint are compared in matched runs: the
+original row~\eqref{eq:c13_original} of \cite{khaled2018compact}, the
+endpoint-anchored split pair~\eqref{eq:c13a}--\eqref{eq:c13b}, and the exact
+minute-level rows of Section~\ref{sec:c13_exact}, which are the default. In
+each matched group only the C13 form changes; the instance, all other
+constraints, the solver (CPLEX~12.9) and the time limit are identical. A run
+without maintenance is listed as a routing reference. The objective is the
+assignment cost plus the implemented maintenance cost $mc_{ijd}$
+in~\eqref{eq:maintenance_objective}: a penalty of 5 per minute by which a check
+precedes its limit (\texttt{--early-check-penalty}).
 
-The dedicated loophole instance makes this configuration explicit. It contains
-one aircraft and four consecutive 350-minute flights, all placed in the
-relevant day interval, with an A-threshold of 1,000 minutes and no
-maintenance-capable reset available. If all four flights are assigned, the
-accumulated exposure is
-\begin{equation}
-  4\times 350 = 1,400 > 1,000.
-\end{equation}
-At the two boundary days, the relevant maintenance indicators are zero, and
-there is no intermediate maintenance day that can reset the counter. In the
-original formulation, the endpoint term contributes the relaxed value
-$M(2-0-0)=2M$, so the constraint does not prevent the invalid assignment. In
-the corrected formulation, the two endpoint-anchored inequalities are both
-active when no endpoint or intermediate reset is present, and the assignment
-is rejected.
-
-This construction supplies a discriminating test rather than merely a larger
-benchmark. If an ordinary instance does not activate this endpoint state, the
-paper and corrected formulations may legitimately return the same status and
-objective. Such equality is therefore not evidence that the formulations are
-equivalent; it only shows that the tested instance did not expose the defect.
-
-The repository contains targeted C13 results for hierarchy and near-threshold
-instances, as well as generated-grid runs. The current quick results report
-optimal solutions of 14,700 and 21,100 on the two targeted cases under the
-corrected formulation, while harder all-check and multi-check cases contain
-errors or infeasibility. A longer matched C13 comparison is required before
-making a claim of universal empirical separation.
-
-The C13 comparison must also control the C13b pre-horizon-hours constraint.
-For the loophole test, C13b is disabled so that the experiment isolates the
-effect of C13 itself; otherwise the independently corrected initial-hours
-constraint could reject the assignment before the difference between the two
-C13 forms is observed. This isolation is part of the experimental definition,
-not a relaxation used in ordinary production runs, where C13b remains enabled
-by default.
+Every incumbent is checked by two audits that do not use the C13 rows. The
+validator \texttt{src/validate\_maintenance.py} rebuilds each counter from the
+values of $x$ and of the check triggers and counts departures that break the
+threshold rule of Section~\ref{sec:c13_exact}. The catalog harness
+\texttt{experiments/verify\_test\_catalog.py} repeats this count from the event
+list. It also counts flights that overlap a check or another flight of the
+same aircraft, and calendar deadlines missed. All results in this section are
+taken from
+\texttt{results/tables/data\_tests\_verification\_20261222/verification.csv}.
 
 \begin{table}[t]
-\centering\small
-\caption{Available targeted C13 evidence. ``Not available'' denotes a result
-that requires additional matched experiments.}
+\centering\footnotesize\color{blue}
+\caption{Matched C13 runs on the curated ABCD instances (default settings,
+strict horizon). Entries give the optimal objective and the checks of the
+schedule; ``inf.'' denotes a model proven infeasible. Routing only is the model
+without maintenance.}
 \label{tab:c13_anchor}
-\begin{tabular}{lccc}
+\begin{tabular}{lrrllll}
 \toprule
-Instance & Paper C13 & Corrected C13 & Corrected objective \\
+Instance & $|\Pc|$ & $|\F|$ & Exact (default) & Split pair & Original row &
+Routing only \\
 \midrule
-ABCD check hierarchy & optimal & optimal & 14,700 \\
-ABCD near threshold & optimal & optimal & 21,100 \\
-ABCD all checks & error & error & -- \\
-ABCD multi-check & error & error & -- \\
-Full generated grid & not available & not available & not available \\
+Capacity bottleneck & 3 & 8 & 8,000 (3A) & 8,000 (4A) & 8,000 (4A) & 8,000 \\
+Check hierarchy & 4 & 13 & 13,000 (A, 2B) & 13,000 (A, 2B) & 13,000 (A, 2B)
+  & 13,000 \\
+Near threshold & 6 & 20 & inf. & inf. & inf. & 20,000 \\
+All checks & 5 & 9 & 23,400 (A, B, C, D) & 23,400 (A, B, C, D)
+  & 23,400 (A, B, C, D) & 9,000 \\
+Multi-check & 4 & 16 & 30,400 (2A, B, C, D) & 31,895 (2A, B, C, D)
+  & 30,400 (A, B, C, D)$^{\dagger}$ & 16,000 \\
+Two B, one C & 5 & 14 & 14,000 (2B, C) & 14,000 (2B, C) & 14,000 (2B, C)
+  & 14,000 \\
 \bottomrule
 \end{tabular}
+
+\smallskip
+\raggedright
+$^{\dagger}$False feasible: both audits find two departures above the A limit.
+All other schedules pass both audits with no violation, no overlap and no
+missed deadline. Every solve takes at most 0.47~s.
 \end{table}
 
-The hierarchy tests have a second role: they verify that a heavier maintenance
-event resets the lighter counters and that multi-day checks block flights during
-their active windows. These tests should be retained in every future release as
-small regression instances because their interpretability is greater than that
-of a large random grid.
+Table~\ref{tab:c13_anchor} reports the six curated instances. On four of them
+the three forms return the same optimum. This is expected, because the forms
+differ only in configurations that these instances do not reach; equal
+objectives do not show that the forms are equivalent. On the capacity
+bottleneck, the exact and the day-window schedules use three and four A checks
+at the same objective. None of these checks is early, so the schedules are
+alternative optima.
+
+The multi-check instance separates the three forms. After its A check on
+day~1, aircraft~0 flies F2--F6 on days 2--3, 1,202 minutes in total, and then
+F7 to the station of its second A check on day~4. The original row accepts a
+schedule without the second check. Both audits reject it: F7 and F8 depart with
+1,202 and 1,503 minutes against the limit of 1,200. The split pair bounds the
+block time of the window of days 2--3 by 1,200. It therefore moves the second
+check to day~3, after F5, which makes the check 299 minutes earlier and adds
+$5\times299=1,495$ to the objective. The exact rows accept the check on day~4:
+F6 departs with 901 minutes and crosses the limit, and F7 is the positioning
+flight to the check. On this instance the difference between the split pair
+and the exact rows is a difference of threshold rule, a window sum against a
+departure counter; neither schedule breaks its own rule.
+
+The near-threshold instance is infeasible under all three forms, for a reason
+unrelated to C13. Its flights span four days; the file declares no horizon, so
+the model uses the legacy minimum of eight days. Aircraft~2 is due for a C
+check by day~4 and aircraft~3 for a D check by day~6. These checks last 14 and
+42 days and cannot finish within eight days, which the default strict horizon
+requires. With \texttt{--allow-checks-beyond-horizon}, the default model is
+optimal at 34,400 with one check of each type, two of which end after the
+horizon, and both audits pass.
+
+Earlier drafts of this chapter reported optima of 14,700 and 21,100 on the
+hierarchy and near-threshold cases, and errors or infeasibility on the
+all-check and multi-check cases. Those runs predate the corrected threshold
+units of the B, C and D checks, the interval blocking of
+Chapter~\ref{ch:hierarchy} and the exact C13 form. The current code does not
+reproduce them, and Table~\ref{tab:c13_anchor} replaces them.
+
+The exact form changes the model size moderately. It adds the continuous
+counters but replaces the day-window rows. On the two-B-one-C instance the
+exact model has 2,745 variables and 7,999 constraints, against 2,605 and
+10,021 for the split pair and 2,605 and 8,971 for the original row. On the
+capacity bottleneck the figures are 843 and 1,990, against 789 and 2,185 and
+789 and 2,059.
+
+The hierarchy tests have a second role. They verify that a heavier check
+resets the lighter counters and that a multi-day check blocks the flights of
+its aircraft for its whole duration. No schedule in
+Table~\ref{tab:c13_anchor} contains such an overlap. These tests should remain
+in every release as small regression instances, because they are easier to
+interpret than a large random grid.
+\endgroup
 
 \subsection{Dedicated loophole validation}
 \label{subsec:computational_c13_loophole}
 
-The most direct computational validation uses the dedicated
-\texttt{c13\_loophole\_test.json} instance. With the original paper form of
-Constraint~(13), the MILP reports an optimal solution, but the independent
-maintenance validator reconstructs 1,400 accumulated flight minutes against a
-1,000-minute A-threshold. The resulting 400-minute excess is precisely the
-logical loophole identified in Chapter~\ref{ch:maintenance}. With the corrected
-split formulation, the same instance is infeasible, as it should be because no
-maintenance-capable reset can be inserted into the constructed sequence.
+\begingroup\color{blue}
+Two witness instances isolate the flight-hour forms. The runs enable A checks
+only, disable the hierarchy and ignore prior hours (Constraint C13b in the day
+forms, the initial level $L_0=-\Phi$ in the exact form), so only the C13 form
+decides.
+
+The loophole instance \texttt{data/tests/a\_only/a\_c13\_p1\_f4\_h3\_loophole.json}
+(formerly \texttt{c13\_loophole\_test.json}) has one aircraft, four
+consecutive 350-minute flights on day~2, an A limit of 1,000 minutes and no
+station with maintenance capacity. Serving all flights requires 1,400 minutes
+without a check. Under the original row, CPLEX reports an optimal schedule.
+Both audits find one violation: the fourth flight departs with 1,050 minutes.
+This is the loophole of Lemma~\ref{lem:c13_endpoint_defect}. The split pair
+and the exact rows prove the instance infeasible, which is correct.
+
+The split-gap instance \texttt{data/tests/a\_only/a\_c13\_p1\_f5\_h3\_splitgap.json}
+is the witness of Proposition~\ref{prop:c13_split_incomplete}, with a
+270-minute limit. Under the split pair, CPLEX reports an optimal schedule with
+A checks after the first and the last flight. The fourth flight departs with
+300 minutes, one violation. The original row accepts the schedule without any
+check, which gives two violations. Only the exact rows prove the instance
+infeasible.
 
 \begin{table}[t]
-\centering\small
-\caption{Independent validation of the Constraint~(13) loophole from
-\texttt{results/tables/c13/c13\_loophole\_validation.csv}.}
+\centering\small\color{blue}
+\caption{Isolated C13 runs: A checks only, no hierarchy, no prior hours.
+Violations are departures that break the threshold rule; the validator and the
+event audit give the same counts.}
 \label{tab:c13_loophole}
-\begin{tabular}{lrrrr}
+\begin{tabular}{llrrlr}
 \toprule
-Formulation & Solver status & Violations & Accumulated (min) & Excess (min) \\
+Instance & Form & Status & Objective & Checks & Violations \\
 \midrule
-Original paper C13 & optimal & 1 & 1,400 & 400 \\
-Corrected split C13 & infeasible & 0 & -- & -- \\
+Loophole & Original row & optimal & 400 & none & 1 \\
+ & Split pair & infeasible & -- & -- & -- \\
+ & Exact & infeasible & -- & -- & -- \\
+\midrule
+Split gap & Original row & optimal & 500 & none & 2 \\
+ & Split pair & optimal & 1,550 & 2A & 1 \\
+ & Exact & infeasible & -- & -- & -- \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-This test is stronger than a comparison based only on solver status. It combines
-the MILP result with an independent post-solution validator that recomputes
-cumulative flight hours from the assignment and maintenance decisions. It
-therefore demonstrates both the existence of the original formulation's false
-feasible solution and the corrective effect of the split inequalities.
+The solver status alone does not reveal these defects, because every false
+feasible schedule is reported as optimal. They are found because the audits
+rebuild the counters without the C13 rows. Ordinary instances, including the
+six curated cases above, rarely reach these configurations. Equal results on
+them therefore do not certify a formulation; the two witnesses are needed for
+that.
+\endgroup
 
 \section{Heuristic tournament}
 \label{sec:computational_heuristics}
@@ -741,67 +825,62 @@ Compact MILP & 14,000 & 14 & 0 & 1.96 \\
 \end{tabular}
 \end{table}
 
-The completed seven-mode comparison contains, for every instance and method,
-assigned flights,
-coverage percentage, unassigned flights, objective, ferry cost,
-maintenance-event count, wall time, CPU time where available, and feasibility
-status. For methods with a complete feasible schedule, report an optimality gap
-only when objective accounting and feasible-set semantics are identical. In
-the present tournament, report coverage, decomposed costs, runtime, and
-descriptive cost differences; for time-limited MILPs, report the incumbent
-bound and heuristic-to-LP comparison separately. A formulation-alignment
-experiment is required before interpreting every heuristic-to-MILP difference
-as an optimality gap.
+The seven-mode comparison records assigned flights, coverage, unassigned
+flights, decomposed costs, wall time, CPU time where available, and feasibility
+status. MILP rows retain the actual solver objective and objective mode
+separately from a post-hoc common-cost calculation. Report an optimality gap
+only when both objective accounting and feasible-set semantics are identical.
+The current tournament therefore supports coverage, runtime, and descriptive
+cost comparisons; a formulation-alignment experiment is required before
+interpreting heuristic-to-MILP differences as optimality gaps.
 
-The first complete nine-instance tournament was subsequently executed with all
-seven heuristic modes and both classical and integrated MILP references. The
-heuristic results are stored in
-\texttt{results/tables/exact\_feasible/full\_seven\_method\_tournament.csv};
-the method-level aggregation is stored in
-\texttt{results/tables/exact\_feasible/full\_seven\_method\_summary.csv}.
-Table~\ref{tab:full_tournament_measured} reports the aggregate coverage and
-runtime results. Seven of the nine runs are complete for greedy, insertion,
-greedy-plus-insertion, repair, local search, and ACO; Dijkstra is complete on
-six. Mean coverage is between 96.28\% and 96.90\%, while the median runtime is
-below 0.09 seconds for every heuristic in this small exact-feasible family.
+The corrected-model tournament covers nine curated instances with all seven
+heuristic modes and both classical and integrated MILP references. Raw results,
+method-level summaries, and regenerated figures are archived under
+\path{results/tables/chapter_rechecks_20261222/}.
+Table~\ref{tab:full_tournament_measured} reports aggregate coverage and runtime.
+Greedy, insertion, greedy-plus-insertion, repair, local search, and Dijkstra
+complete six of nine cases; ACO completes seven. Mean coverage ranges from
+96.28\% to 96.90\%, and median heuristic runtime ranges from 0.001 to 0.126
+seconds.
 
 \begin{table}[t]
 \centering\small
-\caption{Measured seven-heuristic tournament on the nine-instance
-exact-feasible family. Values are aggregated over instances; complete counts
-refer to schedules assigning all flights.}
+\caption{Corrected-model seven-heuristic tournament on nine curated instances.
+Values are aggregated over instances; complete counts refer to schedules
+assigning all flights. Mean common cost uses the post-hoc accounting described
+with Table~\ref{tab:full_tournament_costs} and includes returned partial
+schedules; interpret it together with mean coverage.}
 \label{tab:full_tournament_measured}
 \resizebox{\linewidth}{!}{%
 \begin{tabular}{lrrrrr}
 \toprule
-Method & Instances & Complete & Mean coverage (\%) & Median wall (s) & Mean total cost \\
+Method & Instances & Complete & Mean coverage (\%) & Median wall (s) & Mean common cost \\
 \midrule
-Greedy & 9 & 7 & 96.90 & 0.001 & 25,808.6 \\
-Insertion & 9 & 7 & 96.90 & 0.001 & 25,808.6 \\
-Greedy+insertion & 9 & 7 & 96.90 & 0.001 & 25,808.6 \\
-Repair & 9 & 7 & 96.90 & 0.001 & 25,808.6 \\
-Local search & 9 & 7 & 96.90 & 0.006 & 23,731.1 \\
-Dijkstra & 9 & 6 & 96.28 & 0.006 & 50,688.7 \\
-ACO & 9 & 7 & 96.90 & 0.086 & 17,027.0 \\
+Greedy & 9 & 6 & 96.70 & 0.001 & 26,966.8 \\
+Insertion & 9 & 6 & 96.70 & 0.002 & 26,966.8 \\
+Greedy+insertion & 9 & 6 & 96.70 & 0.001 & 26,966.8 \\
+Repair & 9 & 6 & 96.70 & 0.001 & 26,966.8 \\
+Local search & 9 & 6 & 96.70 & 0.010 & 24,944.0 \\
+Dijkstra & 9 & 6 & 96.28 & 0.011 & 50,688.7 \\
+ACO & 9 & 7 & 96.90 & 0.126 & 17,692.9 \\
 \bottomrule
 \end{tabular}
 }
 \end{table}
 
-The aggregate total-cost column must be interpreted with care. The tournament
-aligns the maintenance-event penalty in the accounting, but the heuristic
-timeline and integrated MILP do not enumerate maintenance decisions in exactly
-the same way: the heuristic triggers checks during route replay, whereas the
-MILP optimizes explicit maintenance variables jointly with assignments. In
-addition, ferry-enabled heuristic repositioning is represented differently from
-the MILP equipment-flow constraints. Consequently, the table supports direct
-comparisons of coverage, feasibility, runtime, and decomposed costs, but a
-negative heuristic-to-MILP cost difference is not by itself proof that the
-heuristic has beaten the MILP optimum. Strict optimality gaps require a further
-experiment with identical feasible-set semantics and objective accounting.
+The common-cost column is a post-hoc metric: assignment cost plus ferry cost
+plus 100 units per maintenance event. The heuristic total uses that accounting;
+the integrated MILP reference recomputes it from its assignment and maintenance
+decisions and records zero ferry cost. This is not the MILP's solved objective:
+its default \texttt{early\_check} objective adds a per-minute early-check
+penalty, retained in the CSV as \texttt{solver\_objective}. The common-cost
+column is therefore descriptive, not an optimality-gap reference. The MILP and
+heuristic also differ in feasible-set semantics, and incomplete heuristic
+schedules do not represent full-coverage costs.
 
 As part of the alignment work, the experiment
-\texttt{experiments/validate\_semantic\_alignment.py} reconstructs MILP
+\path{experiments/validate_semantic_alignment.py} reconstructs MILP
 aircraft routes from the $x_{ij}$ variables and replays them through the same
 timeline oracle used by the heuristics. The curated no-maintenance MILP
 assignment passes this replay. The capacity-bottleneck boundary, which exposes
@@ -829,7 +908,7 @@ feas A p4h7 d05 & 28/28 & 28/28 & 28/28 & 28/28 & 28/28 & 28/28 & 28/28 \\
 feas AB p4h7 d05 & 16/16 & 16/16 & 16/16 & 16/16 & 16/16 & 16/16 & 16/16 \\
 feas ABCD p4h7 d05 & 8/8 & 8/8 & 8/8 & 8/8 & 8/8 & 8/8 & 8/8 \\
 feas A p4h7 d08 & 30/30 & 30/30 & 30/30 & 30/30 & 30/30 & 30/30 & 30/30 \\
-feas A p6h10 d05 & 54/54 & 54/54 & 54/54 & 54/54 & 54/54 & 51/54 & 54/54 \\
+feas A p6h10 d05 & 53/54 & 53/54 & 53/54 & 53/54 & 53/54 & 51/54 & 54/54 \\
 ABCD capacity & 7/8 & 7/8 & 7/8 & 7/8 & 7/8 & 7/8 & 7/8 \\
 ABCD hierarchy & 11/13 & 11/13 & 11/13 & 11/13 & 11/13 & 11/13 & 11/13 \\
 ABCD threshold & 20/20 & 20/20 & 20/20 & 20/20 & 20/20 & 20/20 & 20/20 \\
@@ -841,26 +920,26 @@ ABCD no maintenance & 14/14 & 14/14 & 14/14 & 14/14 & 14/14 & 14/14 & 14/14 \\
 
 \begin{table}[t]
 \centering\scriptsize
-\caption{Measured decomposed-cost comparison for the same tournament. The
-integrated MILP reference includes its assignment cost and the 100-unit
-maintenance-event penalty. Heuristic totals include assignment, ferry, and
-maintenance-event costs from route replay. Because the two implementations do
-not enumerate exactly the same maintenance decisions, these values are
-reported descriptively rather than converted into universal optimality gaps.}
+\caption{Post-hoc common-cost comparison for the corrected-model tournament.
+The MILP column is the integrated MILP reference. Values use assignment cost
+plus ferry cost plus 100 per maintenance event; the MILP solver objective uses
+a different, early-check-penalty formulation and is preserved separately in the
+raw CSV. These values are descriptive, not optimality gaps. The raw results
+are archived with the recheck outputs described above.}
 \label{tab:full_tournament_costs}
 \resizebox{\linewidth}{!}{%
 \begin{tabular}{lrrrrrrrr}
 \toprule
-Instance & MILP & Greedy & Insertion & G+I & Repair & Local search & Dijkstra & ACO \\
+Instance & Integrated MILP common cost & Greedy & Insertion & G+I & Repair & Local search & Dijkstra & ACO \\
 \midrule
-feas A p4h7 d05 & 17,523 & 21,913 & 21,913 & 21,913 & 21,913 & 21,913 & 64,414 & 14,427 \\
+feas A p4h7 d05 & 15,631 & 21,913 & 21,913 & 21,913 & 21,913 & 21,913 & 64,414 & 14,427 \\
 feas AB p4h7 d05 & 7,847 & 12,261 & 12,261 & 12,261 & 12,261 & 12,261 & 55,246 & 8,247 \\
 feas ABCD p4h7 d05 & 4,128 & 4,128 & 4,128 & 4,128 & 4,128 & 4,128 & 25,133 & 4,128 \\
-feas A p4h7 d08 & 19,032 & 24,454 & 24,454 & 24,454 & 24,454 & 24,454 & 71,920 & 15,442 \\
-feas A p6h10 d05 & 34,087 & 62,821 & 62,821 & 62,821 & 62,821 & 56,324 & 145,285 & 28,799 \\
-ABCD capacity & 8,300 & 37,300 & 37,300 & 37,300 & 37,300 & 31,200 & 25,100 & 25,100 \\
-ABCD hierarchy & 14,700 & 35,300 & 35,300 & 35,300 & 35,300 & 29,200 & 29,100 & 23,100 \\
-ABCD threshold & 21,100 & 20,100 & 20,100 & 20,100 & 20,100 & 20,100 & 26,000 & 20,000 \\
+feas A p4h7 d08 & 17,645 & 24,454 & 24,454 & 24,454 & 24,454 & 24,454 & 71,920 & 15,442 \\
+feas A p6h10 d05 & 33,296 & 73,245 & 73,245 & 73,245 & 73,245 & 67,240 & 145,285 & 34,792 \\
+ABCD capacity & 8,500 & 37,300 & 37,300 & 37,300 & 37,300 & 31,200 & 25,100 & 25,100 \\
+ABCD hierarchy & 13,600 & 35,300 & 35,300 & 35,300 & 35,300 & 29,200 & 29,100 & 23,100 \\
+ABCD threshold & -- & 20,100 & 20,100 & 20,100 & 20,100 & 20,100 & 26,000 & 20,000 \\
 ABCD no maintenance & 14,000 & 14,000 & 14,000 & 14,000 & 14,000 & 14,000 & 14,000 & 14,000 \\
 \bottomrule
 \end{tabular}
@@ -871,8 +950,8 @@ ABCD no maintenance & 14,000 & 14,000 & 14,000 & 14,000 & 14,000 & 14,000 & 14,0
 \centering
 \includegraphics[width=0.98\linewidth]{../paper/figures/ch7_runtime_by_instance.png}
 \caption{Instance-matched wall-time comparison (log scale) for all seven
-heuristics plus classical and integrated MILP, generated from
-\texttt{full\_seven\_method\_tournament.csv}.}
+heuristics plus classical and integrated MILP, generated from the corrected-model
+tournament results archived with this chapter's rechecks.}
 \label{fig:computational_runtime_instance_plot}
 \end{figure}
 
@@ -880,51 +959,50 @@ heuristics plus classical and integrated MILP, generated from
 \centering
 \includegraphics[width=0.95\linewidth]{../paper/figures/ch7_runtime_distribution.png}
 \caption{Runtime distributions by method over the nine-instance benchmark
-(boxplots on a log-time axis), generated from
-\texttt{full\_seven\_method\_tournament.csv}.}
+(boxplots on a log-time axis), generated from the corrected-model tournament
+results archived with this chapter's rechecks.}
 \label{fig:computational_runtime_distribution_plot}
 \end{figure}
 
 The coverage table is the primary comparison because it is independent of
-objective-accounting differences. The cost table is useful for identifying
-patterns, such as local-search improvement on the capacity and hierarchy
-cases, but a heuristic total below the MILP reference must be interpreted as a
-feasible-set or accounting discrepancy until both formulations are aligned.
-For example, on the ABCD-threshold row the greedy and MILP assignment costs are
-both 20,000, but the MILP includes 11 maintenance events (1,100 penalty) while
-the greedy replay records one event (100 penalty); this is a maintenance-accounting
-difference and not evidence that a heuristic has outperformed a certified MILP
-optimum under identical semantics.
+objective-accounting differences. The common-cost table is descriptive: the
+MILP solver objective uses the early-check penalty, while the table recomputes
+assignment plus 100 per maintenance event. On the ABCD-threshold case, all
+heuristics assign 20/20 flights but the corrected integrated MILP is
+infeasible; there is therefore no MILP common-cost reference for that row. This
+is a feasible-set discrepancy, not evidence that a heuristic has outperformed
+a certified MILP optimum.
 
-The route-replay validator was applied to all nine exact-feasible integrated-MILP
-solutions. Six assignments replay successfully under the heuristic timeline,
-whereas three expose a semantic mismatch: the MILP assignment is optimal in its
-own formulation but the reconstructed route is rejected by the timeline oracle.
-The mismatches occur on the A-only density-0.8 case, the capacity bottleneck,
-and the hierarchy cases. This result confirms that the current tournament is
-valid for coverage and solver-status comparisons, but strict heuristic-to-MILP
-optimality gaps should be restricted to the six semantically aligned cases
-until initial-maintenance and ferry state transitions are represented identically
-in both models.
+The route-replay validator was applied to all nine curated instances. Eight
+integrated MILPs were solved to optimality; five assignments fail the heuristic
+timeline replay, while three replay successfully. The remaining near-threshold
+case is infeasible under the corrected model. The replay mismatches occur on
+the A-only density-0.5, density-0.8, and six-aircraft cases, as well as the
+capacity-bottleneck and hierarchy cases. Thus the tournament remains useful for
+coverage and solver-status comparisons, but strict heuristic-to-MILP optimality
+gaps should be restricted to the three replay-validated cases until the
+initial-maintenance and ferry state transitions are represented identically in
+both models.
 
 \begin{table}[t]
 \centering\small
-\caption{MILP-to-timeline semantic alignment on the nine exact-feasible
-instances. A validated row means that the MILP assignment, when ordered by
-departure time, replays successfully through the heuristic timeline oracle.}
+\caption{MILP-to-timeline semantic alignment on the nine curated instances. A
+validated row means that the MILP assignment, when ordered by departure time,
+replays successfully through the heuristic timeline oracle. The corrected-model
+matrix is archived with this chapter's rechecks.}
 \label{tab:semantic_alignment}
 \begin{tabular}{lrrrr}
 \toprule
 Instance & MILP status & Coverage & Replay status & Mismatched routes \\
 \midrule
-feas A p4h7 d05 & optimal & 28/28 & validated & 0 \\
+feas A p4h7 d05 & optimal & 28/28 & mismatch & 2 \\
 feas AB p4h7 d05 & optimal & 16/16 & validated & 0 \\
 feas ABCD p4h7 d05 & optimal & 8/8 & validated & 0 \\
-feas A p4h7 d08 & optimal & 30/30 & mismatch & 1 \\
-feas A p6h10 d05 & optimal & 54/54 & validated & 0 \\
+feas A p4h7 d08 & optimal & 30/30 & mismatch & 2 \\
+feas A p6h10 d05 & optimal & 54/54 & mismatch & 3 \\
 ABCD capacity & optimal & 8/8 & mismatch & 3 \\
 ABCD hierarchy & optimal & 13/13 & mismatch & 3 \\
-ABCD threshold & optimal & 20/20 & validated & 0 \\
+ABCD threshold & infeasible & -- & not certified & -- \\
 ABCD no maintenance & optimal & 14/14 & validated & 0 \\
 \bottomrule
 \end{tabular}
@@ -934,8 +1012,9 @@ ABCD no maintenance & optimal & 14/14 & validated & 0 \\
 \centering
 \includegraphics[width=0.92\linewidth]{../paper/figures/ch7_modes_tradeoff.png}
 \caption{Mode comparison trade-off plot: x-axis median runtime (log scale),
-y-axis mean coverage, color complete/optimal rate, bubble size mean total cost,
-computed from \texttt{full\_seven\_method\_tournament.csv}.}
+y-axis mean coverage, color complete/optimal rate, bubble size mean common cost,
+computed from the corrected-model tournament archive. Bubble size uses the
+post-hoc common-cost field, not the MILP solver objective.}
 \label{fig:computational_modes_tradeoff_plot}
 \end{figure}
 
@@ -969,28 +1048,27 @@ maintenance, ferry, or timing constraints. The soft formulation is therefore
 an experimental analysis mode and must pass the same route-replay validator
 before its schedules are interpreted operationally.
 
-Table~\ref{tab:soft_coverage_measured} reports measured hard-versus-soft
-results from
-\texttt{results/tables/exact\_feasible/soft\_coverage\_comparison.csv}.
-The comparison now covers the full nine-instance exact-feasible benchmark used
-in Section~\ref{sec:computational_heuristics}. Hard and soft formulations are
-optimal on all nine instances, with identical coverage in every case
-(191/191 assigned flights overall, mean coverage gain $0.0$ percentage points,
-recovered-from-infeasible count $0$). This confirms that on this benchmark,
-soft coverage does not change the feasible-set outcome because full coverage is
-already attainable.
+Table~\ref{tab:soft_coverage_measured} reports the corrected-model hard-versus-soft
+results archived with this chapter's rechecks.
+The comparison covers the same nine curated instances used in
+Section~\ref{sec:computational_heuristics}. Both formulations are optimal on
+eight instances and infeasible on the near-threshold case. On the eight solved
+instances, both achieve full coverage (171/171 flights, mean coverage gain
+$0.0$ percentage points); no hard-infeasible case is recovered by the soft
+formulation. The near-threshold result therefore does not test whether partial
+coverage can recover a maintenance-feasible schedule.
 
-At fixed full coverage, the secondary cost is identical on seven of nine
-instances and higher under soft coverage on two A-only cases
-(\texttt{feas\_A\_p4h7\_d08}, \texttt{feas\_A\_p6h10\_d05}). This indicates
-that the coverage-priority objective can select a different
-coverage-equivalent maintenance pattern even when all flights remain assigned.
+At fixed full coverage, the secondary cost is identical on six of the eight
+solved instances and lower under soft coverage on the A-only density-0.8 and
+capacity-bottleneck cases. The coverage-priority objective can therefore select
+a different, lower-secondary-cost solution while assigning the same flights.
 The discriminating recovery behavior (hard infeasible, soft partially feasible)
-is not exercised by this exact-feasible family. Evaluating that behavior
-requires a separate capacity-constrained benchmark in which hard coverage is
-infeasible while a partial assignment remains operationally valid; the C13
-loophole test in Section~\ref{subsec:computational_c13_loophole} instead
-isolates the corrected cumulative-hours constraint.
+is not exercised here; the near-threshold case is infeasible in both
+formulations. Evaluating recovery requires a separate capacity-constrained
+benchmark in which full hard coverage is infeasible but a partial assignment
+remains operationally valid. The C13 loophole test in
+Section~\ref{subsec:computational_c13_loophole} instead isolates
+\corrected{the forms of the cumulative-hours constraint}.
 
 The soft objective values are large negative numbers because of the
 $-B_{\mathrm{cov}}\sum x_{ij}$ term and therefore are not comparable with hard
@@ -1001,28 +1079,34 @@ which is directly comparable once coverage is fixed.
 
 \begin{table}[t]
 \centering\small
-\caption{Measured hard-versus-soft coverage comparison for Section~\ref{sec:computational_soft_coverage}.
+\caption[Measured hard-versus-soft coverage comparison.]
+{Measured hard-versus-soft coverage comparison for Section~\ref{sec:computational_soft_coverage}.
 Secondary cost is
 $\sum c_{ij}x_{ij}+100\sum y_{jdc}$
-and excludes the coverage reward term.}
+and excludes the coverage reward term. The detailed CSV is archived with the
+other corrected-model rechecks.
+Near-threshold is infeasible under both formulations; the aggregate covers the
+eight solved instances only.}
 \label{tab:soft_coverage_measured}
+\resizebox{\linewidth}{!}{%
 \begin{tabular}{lrrrrr}
 \toprule
 Instance & Flights & Hard cov. & Soft cov. & $\Delta$ cov. (pp) & Soft secondary cost \\
 \midrule
-feas A p4h7 d05 & 28 & 28/28 & 28/28 & 0.0 & 17,523 \\
+feas A p4h7 d05 & 28 & 28/28 & 28/28 & 0.0 & 15,631 \\
 feas AB p4h7 d05 & 16 & 16/16 & 16/16 & 0.0 & 7,847 \\
 feas ABCD p4h7 d05 & 8 & 8/8 & 8/8 & 0.0 & 4,128 \\
-feas A p4h7 d08 & 30 & 30/30 & 30/30 & 0.0 & 19,906 \\
-feas A p6h10 d05 & 54 & 54/54 & 54/54 & 0.0 & 35,026 \\
-ABCD capacity & 8 & 8/8 & 8/8 & 0.0 & 8,300 \\
-ABCD hierarchy & 13 & 13/13 & 13/13 & 0.0 & 14,700 \\
-ABCD threshold & 20 & 20/20 & 20/20 & 0.0 & 21,100 \\
+feas A p4h7 d08 & 30 & 30/30 & 30/30 & 0.0 & 17,552 \\
+feas A p6h10 d05 & 54 & 54/54 & 54/54 & 0.0 & 33,296 \\
+ABCD capacity & 8 & 8/8 & 8/8 & 0.0 & 8,400 \\
+ABCD hierarchy & 13 & 13/13 & 13/13 & 0.0 & 13,600 \\
+ABCD threshold & 20 & -- & -- & -- & -- \\
 ABCD no maintenance & 14 & 14/14 & 14/14 & 0.0 & 14,000 \\
 \midrule
-Aggregate (9 instances) & 191 & 191/191 & 191/191 & 0.0 & -- \\
+Aggregate (8 solved) & 171 & 171/171 & 171/171 & 0.0 & -- \\
 \bottomrule
 \end{tabular}
+}
 \end{table}
 
 \section{LP lower bounds and gap reporting}
@@ -1064,7 +1148,8 @@ validated by the constructive timeline scheduler before serialization, so the
 reported family is more informative than a build-only stress test. These CSVs
 are historical observations, not a fresh validation of the current code.}
 
-\textit{The archived baseline is the then-default split-C13 model. Its combined
+\textit{The archived baseline is the then-default split-C13 model
+\corrected{(the current default is the exact form of Section~\ref{sec:c13_exact})}. Its combined
 configuration enables aircraft-compatible maintenance domains, deferred-trigger
 reachability, interval-specific C13 bounds, pairwise maintenance conflicts and
 strong links. The records name the commercial CPLEX 12.6 AMPL driver, but do

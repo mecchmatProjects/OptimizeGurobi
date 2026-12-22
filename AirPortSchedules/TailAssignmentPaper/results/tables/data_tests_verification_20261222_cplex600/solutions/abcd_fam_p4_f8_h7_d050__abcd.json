@@ -1,0 +1,46 @@
+{
+ "test_id": "abcd_fam_p4_f8_h7_d050",
+ "policy": "abcd",
+ "status": "optimal",
+ "objective": 115328.0,
+ "assignment": {
+  "1": 0,
+  "2": 0,
+  "3": 1,
+  "4": 1,
+  "5": 2,
+  "6": 2,
+  "7": 3,
+  "8": 3
+ },
+ "maintenance_events": [
+  {
+   "tail": 0,
+   "check": "C",
+   "day": 1,
+   "start": 450.0,
+   "end": 690.0
+  },
+  {
+   "tail": 1,
+   "check": "C",
+   "day": 2,
+   "start": 1905.0,
+   "end": 2145.0
+  },
+  {
+   "tail": 2,
+   "check": "C",
+   "day": 3,
+   "start": 3360.0,
+   "end": 3600.0
+  },
+  {
+   "tail": 3,
+   "check": "D",
+   "day": 4,
+   "start": 4815.0,
+   "end": 5175.0
+  }
+ ]
+}

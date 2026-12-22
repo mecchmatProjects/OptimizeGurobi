@@ -145,8 +145,9 @@ qualifying check is reachable before a usage threshold is exceeded. Trigger,
 maintenance-start, and maintenance-arc variables should likewise be linked
 through disaggregated equalities or strong upper bounds, rather than through a
 single weak big-$M$ implication. These measures complement the correction of
-Constraint~(13) developed in this thesis: the correction repairs the endpoint
-logic of the cumulative-hour bound, whereas reachability and linking cuts
+Constraint~(13) developed in this thesis: the correction \corrected{replaces the
+day-window cumulative-hour bound by an exact minute-level counter}, whereas
+reachability and linking cuts
 strengthen the surrounding routing--maintenance relaxation.
 
 Related operational maintenance-routing research provides evidence for this
@@ -305,7 +306,8 @@ The contribution is positioned in four parts. First, the aggregate ground-flow
 conditions are tested against simultaneous and overlapping flight patterns, and
 explicit non-overlap conditions are introduced where needed. Second, the
 conditional cumulative-hour logic of Constraint~(13) is analysed and replaced
-by two endpoint-anchored inequalities. Third, the maintenance state is extended
+\corrected{by exact minute-level rows; the endpoint-anchored pair is shown to be
+an incomplete intermediate repair}. Third, the maintenance state is extended
 to multiple nested check categories, including pre-horizon usage, while clearly
 remaining at routing level rather than modelling maintenance tasks or workforce.
 Fourth, exact and heuristic methods are evaluated on common generated instances

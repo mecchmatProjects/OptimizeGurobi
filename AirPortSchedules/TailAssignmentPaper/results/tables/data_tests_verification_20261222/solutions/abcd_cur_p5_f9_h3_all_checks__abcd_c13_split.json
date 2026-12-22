@@ -1,0 +1,47 @@
+{
+ "test_id": "abcd_cur_p5_f9_h3_all_checks",
+ "policy": "abcd_c13_split",
+ "status": "optimal",
+ "objective": 23400.0,
+ "assignment": {
+  "1": 0,
+  "5": 0,
+  "2": 1,
+  "8": 1,
+  "3": 2,
+  "7": 2,
+  "4": 3,
+  "9": 3,
+  "6": 4
+ },
+ "maintenance_events": [
+  {
+   "tail": 0,
+   "check": "A",
+   "day": 1,
+   "start": 260.0,
+   "end": 620.0
+  },
+  {
+   "tail": 1,
+   "check": "B",
+   "day": 1,
+   "start": 320.0,
+   "end": 3200.0
+  },
+  {
+   "tail": 2,
+   "check": "C",
+   "day": 1,
+   "start": 380.0,
+   "end": 1820.0
+  },
+  {
+   "tail": 3,
+   "check": "D",
+   "day": 1,
+   "start": 440.0,
+   "end": 3320.0
+  }
+ ]
+}

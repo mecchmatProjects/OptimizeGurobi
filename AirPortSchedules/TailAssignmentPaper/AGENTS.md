@@ -51,15 +51,27 @@ the big-M term `M*(2−0−0) = 2M` makes the constraint vacuous even in the cas
 two consecutive maintenance windows bound the interval. Flights in between are
 incorrectly allowed to exceed `T_max`.
 
-**Corrected formulation** (two constraints, each anchored at one endpoint):
+**Endpoint-anchored split pair** (former correction, now `--c13 split`):
 ```
   Σ x_{ij} t_i  ≤  T_max + M * y_sum + M * y[j,d]      (anchored at start)
   Σ x_{ij} t_i  ≤  T_max + M * y_sum + M * y[j,d']     (anchored at end)
 ```
-where `y_sum = Σ_{r ∈ [d+1,d'−1]} y_{jr}` (any intermediate check).
+where `y_sum = Σ_{r ∈ [d+1,d'−1]} y_{jr}` (any intermediate check). It closes the
+paper loophole but is still incomplete: day-granular rows relax a window whose
+endpoint days both carry a check, and cannot separate flights before and after
+a same-day check (witness `data/c13_witness/c13_split_gap_test.json`).
 
-Implementation: `src/model.py`, `MILP_Sheduler._add_c13_hr_accumulation()`,
-toggle via `use_paper_c13=True/False`.
+**Exact formulation (default, `--c13 exact`)**: minute-level counters along
+each aircraft's trajectory. A departure is allowed only if the counter since
+the last covering check is below `T_max`, unless a covering check is triggered
+after that flight (one crossing and one positioning flight). Thesis
+Theorem `thm:c13_exact` proves the rows exact for this rule.
+
+Implementation: `src/model.py`, `MILP_Sheduler._add_c13_exact()` (default) and
+`MILP_Sheduler._add_c13_hr_accumulation()` (`c13_formulation='split'|'paper'`,
+CLI `--c13 split|paper`; `--use-paper-c13` is an alias for `--c13 paper`).
+Use the split and paper forms only as comparison modes, and audit their
+schedules with `src/validate_maintenance.py`.
 
 ## Code Conventions
 
@@ -73,7 +85,7 @@ toggle via `use_paper_c13=True/False`.
 - **Constraint toggles**: Maintenance, routing C2-C3, overlap/clique, hierarchy,
   capacity, sparse triggers and day-specific bounds are enabled by default.
   Sanity, strong links/conflicts, global triggers, routing/maintenance
-  reachability, tight C13-M, paper C13 and soft coverage are opt-in.
+  reachability, tight C13-M, the split/paper C13 forms and soft coverage are opt-in.
   Use `use_maintenance=False` for routing without maintenance; this alone
   does not remove overlap constraints.
 
@@ -179,7 +191,7 @@ Located in `.github/prompts/`:
 | `2_literature.tex` | Comparison with set-partitioning, multi-commodity flow, time-space network models |
 | `3_basic_model.tex` | Basic MILP: constraints C1–C4, Proposition 1 & 2, illustrative example |
 | `4_maintenance_model.tex` | Extended model with maintenance; **constraint (13) correction** |
-| `5_hierarchy_extension.tex` | Full A/B/C/D hierarchy; C13b (pre-horizon hours); C14b (multi-day checks) |
+| `5_hierarchy_extension.tex` | Full A/B/C/D hierarchy; C13b (pre-horizon hours); multi-day check occupancy |
 | `6_heuristics.tex` | Greedy/insertion heuristic; complexity; gap analysis |
 | `7_computational.tex` | Reproduced Tables 5/6/10/11; corrected results; new instance classes |
 | `8_conclusion.tex` | Summary of contributions, limitations, future work |

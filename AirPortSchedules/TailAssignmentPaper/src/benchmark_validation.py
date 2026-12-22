@@ -118,9 +118,8 @@ def verify_milp_certificate(milp_scheduler, certificate, tolerance=1e-7, **build
 
     Each maintenance event must start after a same-day assigned flight that
     lands at its maintenance station. Both aircraft-indexed and global trigger
-    formulations are supported. Events spanning more than one model day are
-    rejected because the current ``y``/``mega`` variables have no independent
-    maintenance-continuation state.
+    formulations are supported. Events longer than one day are rejected
+    because this mapper fixes ``y`` only on the event's start day.
     """
     instance = milp_scheduler.data if hasattr(milp_scheduler, "data") else None
     if instance is None:
@@ -192,10 +191,10 @@ def verify_milp_certificate(milp_scheduler, certificate, tolerance=1e-7, **build
                     for scheduled_check in scheduled
                 )
                 model.mega[aircraft, day, check].fix(int(covered))
-                previous_active = day > min(model.D) and check in events_by_aircraft_day[aircraft, day - 1]
-                model.maintenance_start[aircraft, day, check].fix(
-                    int(check in scheduled and not previous_active)
-                )
+                model.maintenance_start[aircraft, day, check].fix(int(check in scheduled))
+
+    if hasattr(milp_scheduler, "_set_c13_exact_values"):
+        milp_scheduler._set_c13_exact_values()
 
     if mapping_errors:
         return {

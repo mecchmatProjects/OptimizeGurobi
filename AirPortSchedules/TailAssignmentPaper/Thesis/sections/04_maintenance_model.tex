@@ -67,13 +67,16 @@ included when the inequalities are generated.
 For $d<d'$, denote by
 \begin{equation}
     F_{d,d'}
-    =\{i\in\F:d<d_i^{\uparrow}<d'\}
+    =\{i\in\F:d<d_i^{\uparrow}\leq d'\}
     \label{eq:maint_day_interval}
 \end{equation}
-the flights whose departure days lie strictly inside the day pair. This
-open-interval convention separates flights accumulated between the two
-boundary-day reset decisions. Other endpoint conventions are possible, but
-the set definition and reset semantics must be used consistently.
+\corrected{the flights departing on days $d+1,\ldots,d'$. This is the set
+$F_{d+1,d'}$ of \citet{khaled2018compact} and the set used by the
+implementation. Under the overnight convention a check recorded on day $d$
+follows the last flight of day $d$, so the flights of day $d'$ precede a check
+recorded on day $d'$ and belong to the interval. An earlier version of this
+chapter used the open interval $d<d_i^{\uparrow}<d'$, which matches neither
+source.}
 
 The additional parameters are summarised in
 Table~\ref{tab:maintenance_notation}.
@@ -144,6 +147,10 @@ The coefficient $mc_{ijd}$ may combine labour, station usage, overnight
 parking, and opportunity cost. A maintenance-ineligible assignment must be
 excluded by the variable domain or constraints; a large objective coefficient
 does not make it infeasible.
+\corrected{This is the generic trigger-cost form. The current executable
+default instead minimises assignment cost plus $5$ times the minutes by which
+each selected check is early; the former fixed maintenance cost per
+check-start day is retained as the \texttt{check\_days} comparison objective.}
 
 \section{Maintenance-event feasibility}
 
@@ -163,6 +170,10 @@ When the precise check duration is available, $\F^{+}(d,i)$ can be replaced
 by the departures whose times intersect the maintenance interval. The
 essential implication remains the same: selecting $z_{ijd}$ removes every
 flight that would make the check physically impossible.
+\corrected{The executable default always adds the absolute trigger-to-check
+interval rows \eqref{eq:no_flight_during_maintenance}; those rows cover
+deferred starts, multi-day duration, and departures at any airport. The
+same-day aggregate row above is retained as the C8 base formulation.}
 
 \subsection{C9: coupling a check to its trigger flight}
 
@@ -176,7 +187,9 @@ same aircraft:
 \end{equation}
 If several feasible check days are associated with the same arrival, the
 stronger aggregated form $\sum_d z_{ijd}\leq x_{ij}$ prevents that arrival
-from triggering more than one check.
+from triggering more than one check. \corrected{The current model always uses
+the aggregated form (C9 strong); the older API option is retained only for
+backward-compatible calls and no longer weakens that link.}
 
 \subsection{C10: airport-day maintenance capacity}
 
@@ -190,6 +203,10 @@ All checks initiated at airport $m$ on day $d$ share its finite capacity:
 This is a resource constraint rather than an aircraft-feasibility constraint:
 each selected trigger can be individually valid while their simultaneous use
 of the same station is infeasible.
+\corrected{For a check longer than one model day, the implementation charges a
+slot on every occupied day, not only on the start day; the start/occupancy
+formulation in Chapter~\ref{ch:hierarchy} is therefore authoritative for
+multi-day checks.}
 
 \subsection{C11 and C14: daily aggregation and uniqueness}
 
@@ -207,7 +224,11 @@ most one trigger for aircraft $j$ on day $d$. The explicit inequality
     \label{eq:maint_c14}
 \end{equation}
 is therefore redundant in the single-type model but documents the operational
-rule and becomes useful when several check types share a day.
+rule and becomes useful when several check types share a day. \corrected{In
+the implemented multi-day model, C11 links triggers to the start variable
+$s_{jdc}$, while $y_{jdc}$ is the occupied-day state. Equation
+\eqref{eq:maint_c11} is thus the one-day form; the exact current relation is
+\eqref{eq:multi_day_check}.}
 
 \subsection{C12: maximum calendar spacing in the final hierarchy}
 
@@ -278,16 +299,28 @@ the endpoint pattern $(y_{jd},y_{jd'})=(1,1)$ when the interior is check-free.
     attainable value of $H_{jdd'}$, so the row cannot enforce the threshold.
 \end{proof}
 
-For example, let $T_{\max}^{A}=60$, $M_{12}=200$, and let the assigned flights
+For example, let $T_{\max}^{A}=60$, \corrected{$M_{13}=200$}, and let the assigned flights
 accumulate $150$ minutes over the interval. With
-$(y_{j1},y_{j2})=(0,1)$ and no interior check, the original inequality reads
+\corrected{$(y_{j1},y_{j3})=(0,1)$} and no interior check, the original inequality reads
 $150\leq260$ and accepts the overrun.
 
-\section{Corrected endpoint-anchored formulation}
+\begingroup\color{blue}
+The lemma does not make the original row wrong for the case it was written
+for. \citet{khaled2018compact} state that a day pair with $y_{jd}=y_{jd'}=1$
+and no interior check corresponds to two successive checks, and for that
+pattern the row enforces $H_{jdd'}\leq T_{\max}^{A}$. The defect is what the
+row leaves out. It does not bound the opening segment before the first
+in-horizon check or the closing segment after the last one. It also does not
+bound a cycle between checks on consecutive days, because no row is generated
+for $d'-d=1$.
+\endgroup
+
+\section{Endpoint-anchored split formulation}
 \label{sec:c13_correction}
 
-The correction replaces the combined endpoint expression by two inequalities,
-one anchored at each boundary:
+\corrected{The first correction considered in this work, and the default of
+earlier versions of the implementation,} replaces the combined endpoint
+expression by two inequalities, one anchored at each boundary:
 \begin{align}
     H_{jdd'}
     &\leq T_{\max}^{A}
@@ -308,12 +341,12 @@ interval with no interior check.
 \begin{table}[htbp]
     \centering
     \small
-    \caption{Activation of the original and corrected C13 rows when
+    \caption{Activation of the original and split C13 rows when
     $Y_{jdd'}^{\circ}=0$. ``Active'' means that $H_{jdd'}\leq T_{\max}^{A}$.}
     \label{tab:c13_activation}
     \begin{tabular}{cccc}
         \toprule
-        $y_{jd}$ & $y_{jd'}$ & Original row & Corrected pair \\
+        $y_{jd}$ & $y_{jd'}$ & Original row & Split pair \\
         \midrule
         0 & 0 & Relaxed by $2M_{dd'}$ & Both active \\
         0 & 1 & Relaxed by $M_{dd'}$ & Start-anchored row active \\
@@ -323,13 +356,16 @@ interval with no interior check.
     \end{tabular}
 \end{table}
 
-The table also clarifies the modelling convention behind the correction.
-Endpoint indicators act as reset relaxers for their respective anchored rows;
-the corrected pair is designed to control check-free windows and one-sided
-opening or closing windows. It should not be justified by claiming that each
-new row dominates the original row for every fixed binary endpoint pattern.
-Its validity follows from generating all admissible windows together with C12
-and the opening-horizon condition below.
+\begingroup\color{blue}
+The table also shows the price of the split. The pattern $(1,1)$, which the
+original row enforces, relaxes both split rows. The two forms therefore
+control complementary endpoint patterns, and neither bounds every cycle
+between two checks. Proposition~\ref{prop:c13_check_free_windows} states what
+the split pair does guarantee; Proposition~\ref{prop:c13_split_incomplete}
+shows that this is not enough. An earlier version of this chapter claimed
+that the split pair is valid when all admissible windows are generated
+together with C12 and the opening rows; that claim is false.
+\endgroup
 
 \begin{proposition}[Check-free-window enforcement]
     \label{prop:c13_check_free_windows}
@@ -350,14 +386,173 @@ The numerical example above is rejected by the start-anchored row:
     150\leq60+200(0)+200(0)=60,
     \label{eq:c13_counterexample_corrected}
 \end{equation}
-which is false. The correction therefore closes precisely the one-endpoint
-case admitted by the original formulation.
+which is false. The split pair therefore closes the one-endpoint case
+admitted by the original formulation.
 
-\section{Pre-horizon accumulated hours}
+\begingroup\color{blue}
+\begin{proposition}[Incompleteness of the split pair]
+    \label{prop:c13_split_incomplete}
+    Let aircraft $j$ have checks recorded on days $d$ and $d+g$, $g\geq1$, and
+    no check in between, and let $H_{jr}$ be the block time of its flights
+    departing on day $r$. If $g\leq2$, Constraints~\eqref{eq:c13a}--%
+    \eqref{eq:c13b} impose no bound on $\sum_{r=d+1}^{d+g}H_{jr}$. If
+    $g\geq3$, they imply on these days only
+    \begin{equation*}
+        \sum_{r=d+1}^{d+g-1}H_{jr}\leq T_{\max}^{A}
+        \quad\text{and}\quad
+        \sum_{r=d+2}^{d+g}H_{jr}\leq T_{\max}^{A},
+    \end{equation*}
+    which admit $\sum_{r=d+1}^{d+g}H_{jr}=2T_{\max}^{A}$.
+\end{proposition}
+\begin{proof}
+    Consider a generated window $(e,e']$, $e'-e\geq2$, that contains a day of
+    the cycle, so $e<d+g$ and $e'\geq d+1$. If $e<d$, day $d$ is interior; if
+    $e'>d+g$, day $d+g$ is interior; in both cases both rows are relaxed.
+    Otherwise $d\leq e<e'\leq d+g$. The window $(d,d+g]$ has checks at both
+    endpoints, so both of its rows are relaxed, and for $g\leq2$ it is the
+    only remaining window. For $g\geq3$, every other window lies inside
+    $(d,d+g-1]$ or $(d+1,d+g]$, and the rows of these two windows are
+    active. Since block times are non-negative, they imply all the others.
+    The choice $H_{j,d+1}=H_{j,d+g}=T_{\max}^{A}$, with no flights on the days
+    in between, satisfies both.
+\end{proof}
+
+The instance \texttt{data/c13\_witness/c13\_split\_gap\_test.json} realises
+the case $g=2$. One aircraft with a $270$-minute A threshold and a single
+maintenance station $M$ has five flights: $S\to M$ on day~1, three
+$150$-minute flights $M\to S\to T\to S$ on day~2, and $S\to M$ on day~3. With
+A checks after the first and the last flight, the split pair accepts
+$450$ minutes on day~2, although the aircraft departs on its third day-2
+flight with $300$ minutes on its counter. CPLEX returns this schedule as
+optimal under the split pair (Section~\ref{sec:c13_experiment}).
+\endgroup
+
+\section{Exact minute-level formulation}
+\label{sec:c13_exact}
+
+\begingroup\color{blue}
+No day-granular row can be exact once a check may start after any eligible
+arrival. On a check day, the flights before the trigger belong to the old
+cycle and the flights after the check to the new one, but $H_{jdd'}$ counts
+them together. The implemented model therefore measures the counter in
+minutes along each aircraft's trajectory. This exact form is the default. The
+original row~\eqref{eq:c13_original} and the split pair remain available as
+comparison options (\texttt{--c13 paper} and \texttt{--c13 split}).
+
+\paragraph{Threshold rule.} For an hour-based check type $c$, the counter of
+aircraft $j$ is the block time flown since its last check covering $c$, plus
+$\Phi_j^c$ if no such check has occurred in the horizon. A check covers $c$ if
+its type is $c$ or, with the hierarchy enabled, a heavier type. The model
+enforces the following rule:
+\begin{quote}
+    aircraft $j$ may depart on flight $b$ only if its counter is strictly
+    below $T_{\max}^{c}$, unless a check covering $c$ is triggered after $b$.
+\end{quote}
+The exception is a positioning flight: an aircraft at its limit may fly to a
+station where the check is performed. A flight that departs below the limit
+may land above it; the next departure then requires a check before it or
+directly after it. The counter can therefore exceed $T_{\max}^{c}$ by the
+block time of one crossing flight and one positioning flight. A stricter
+landing rule, with the counter after every landing at most $T_{\max}^{c}$, is
+a different modelling choice; several curated test instances are infeasible
+under it because their data assume a crossing flight.
+
+\paragraph{Variables.} Let $\F_j$ be the flights that can be assigned to $j$
+and $\tau_{j1}<\dots<\tau_{jE_j}$ their distinct departure times. The
+continuous variables
+\begin{equation}
+    S_{je}=S_{j,e-1}+\sum_{i\in\F_j:\,t_i^{\uparrow}=\tau_{je}}\tilde t_i\,x_{ij},
+    \qquad e=1,\ldots,E_j,\quad S_{j0}=0,
+    \label{eq:c13_exact_cum}
+\end{equation}
+give the block time of $j$'s flights departing at or before $\tau_{je}$. For
+a time $t$, write $S_j(<t)$ for $S_{je}$ with the largest $e$ such that
+$\tau_{je}<t$, or $0$ if there is none, and $\bar S_j(<t)$ for the same sum
+with every $x_{ij}=1$. Let $a_1,\ldots,a_K$ be the flights that have a
+covering trigger variable for $j$ (the anchors), ordered by arrival time, and
+let $Z_{jck}$ be the sum of the covering triggers after $a_k$ over check days
+and covering types. A level variable $L_{jck}$, $k=1,\ldots,K$, with lower
+bound $L_{jc0}=-\Phi_j^c$, records the block-time total at the most recent
+covering check.
+
+\paragraph{Rows.} For $k=1,\ldots,K$,
+\begin{align}
+    L_{jck}&\leq L_{jc,k-1}+M^{L}_{jck}Z_{jck},
+    \label{eq:c13_exact_level_carry}\\
+    L_{jck}&\leq S_j(<t^{\downarrow}_{a_k}),
+    \label{eq:c13_exact_level_reset}
+\end{align}
+with $M^{L}_{jck}=\bar S_j(<t^{\downarrow}_{a_k})+\Phi_j^c$. For every
+$b\in\F_j$, let $k(b)$ be the number of anchors with
+$t^{\downarrow}_{a_k}\leq t^{\uparrow}_b$ and $Z_{jc}(b)$ the sum of the
+covering triggers after $b$. Then
+\begin{equation}
+    S_j(<t^{\uparrow}_b)-L_{jc,k(b)}
+    \leq T_{\max}^{c}-\varepsilon
+    +M^{b}_{jc}\bigl(1-x_{bj}\bigr)+M^{b}_{jc}Z_{jc}(b),
+    \label{eq:c13_exact_departure}
+\end{equation}
+with $M^{b}_{jc}=\bar S_j(<t^{\uparrow}_b)+\Phi_j^c-(T_{\max}^{c}-\varepsilon)$.
+The row is omitted when $M^{b}_{jc}\leq0$, because it cannot be violated. The
+tolerance $\varepsilon$ turns the strict inequality of the rule into a closed
+one. It is $0.5$ minute when all block times, thresholds and prior counters
+are whole minutes; the counter is then an integer and the row is exact.
+Otherwise $\varepsilon=10^{-3}$, which also rejects counters in
+$[T_{\max}^{c}-10^{-3},T_{\max}^{c})$.
+
+\begin{theorem}[Exactness of the minute-level C13]
+    \label{thm:c13_exact}
+    Consider integral assignment and trigger values that satisfy the ground
+    model, the aggregated trigger link~\eqref{eq:strong_trigger_link_hier} and
+    the interval blocking rows~\eqref{eq:no_flight_during_maintenance} of
+    Chapter~\ref{ch:hierarchy}. Values of $S$ and $L$ satisfying
+    \eqref{eq:c13_exact_cum}--\eqref{eq:c13_exact_departure} exist if and
+    only if every aircraft satisfies the threshold rule for every hour-based
+    check type (with $\varepsilon$-strictness when the data are not whole
+    minutes).
+\end{theorem}
+\begin{proof}
+    Fix $j$ and $c$. By the ground model, the flights assigned to $j$ form a
+    non-overlapping trajectory, so $S_j(<t^{\uparrow}_b)$ is the block time
+    flown before an assigned flight $b$ departs, and
+    $S_j(<t^{\downarrow}_{a})$ is the block time up to and including an
+    assigned anchor $a$. By the trigger link, a fired trigger of $j$ belongs
+    to a flight of $j$, and by the interval rows no flight of $j$ departs
+    between that arrival and the end of the check. The counter at the
+    departure of $b$ is therefore $S_j(<t^{\uparrow}_b)-R_{k(b)}$, where
+    $R_k$ is $S_j(<t^{\downarrow}_{a})$ for the last fired anchor $a$ among
+    $a_1,\ldots,a_k$, or $-\Phi_j^c$ if none of them fired.
+
+    By induction on $k$, rows \eqref{eq:c13_exact_level_carry} and
+    \eqref{eq:c13_exact_level_reset} give $L_{jck}\leq R_k$: if $a_k$ fires,
+    the reset row applies; otherwise $L_{jck}\leq L_{jc,k-1}\leq
+    R_{k-1}=R_k$. The left-hand side of \eqref{eq:c13_exact_departure} is
+    thus at least the counter, so the row enforces the rule for every
+    assigned $b$ that is not followed by a covering check. Conversely, if the
+    rule holds, $S$ defined by \eqref{eq:c13_exact_cum} and $L_{jck}=R_k$
+    satisfy every row. The carry row holds because the level is unchanged
+    unless $a_k$ fires, and then $M^{L}_{jck}$ bounds the increase. The reset
+    row holds because $S$ is non-decreasing. Row
+    \eqref{eq:c13_exact_departure} holds by the rule when $x_{bj}=1$ and no
+    covering check follows $b$, and by the choice of $M^{b}_{jc}$ otherwise.
+\end{proof}
+
+The theorem needs no window-coverage assumption and no separate opening
+rows, because the prior counter enters through $L_{jc0}=-\Phi_j^c$. The rows
+are indexed by flights rather than day pairs, so the formulation adds
+$O(|\Pc||\F|)$ continuous variables and $O(|\Pc||\F||\C_h|)$ rows, where
+$\C_h$ is the set of hour-based check types. The witness of
+Proposition~\ref{prop:c13_split_incomplete} is infeasible under this
+formulation, as it should be.
+\endgroup
+
+\section{Pre-horizon accumulated hours in the day-granular forms}
 
 Without an opening condition, an aircraft entering the horizon close to its
-limit is incorrectly treated as newly maintained. Let $F_{0,d'}$ contain the
-flights departing strictly before boundary day $d'$. The remaining
+limit is incorrectly treated as newly maintained. \corrected{The exact
+formulation of Section~\ref{sec:c13_exact} handles this through the initial
+level $L_{jc0}=-\Phi_j^c$. The day-granular forms need separate rows.} Let
+$F_{0,d'}$ contain the flights departing on days \corrected{$1,\ldots,d'$}. The remaining
 allowance before the first in-horizon check is
 $T_{\max}^{A}-\Phi_j^A$, giving
 \begin{equation}
@@ -374,9 +569,10 @@ relaxed. This constraint is essential whenever $\Phi_j^A>0$; omitting it can
 make an apparently feasible schedule violate the true maintenance state on
 its first day.
 
-\section{Choice of the big-$M$ coefficient}
+\section{Choice of the \texorpdfstring{big-$M$}{big-M} coefficient}
 
-A global constant equal to the total duration of every flight is valid but
+\corrected{This section concerns the day-granular forms; the exact rows use
+the row-specific bounds given with them.} A global constant equal to the total duration of every flight is valid but
 unnecessarily weak. The formulation instead uses a day-pair-specific value
 satisfying
 \begin{equation}
@@ -403,40 +599,45 @@ ground correction on C8--C14 is therefore a domain correction: the algebra of
 the maintenance rows is unchanged, but those rows are no longer evaluated on
 simultaneous or overlapping flight assignments.
 
+\begingroup\color{blue}
 \begin{theorem}[Feasibility of the single-type maintenance layer]
     \label{thm:maintenance_layer_feasibility}
-    Assume that the admissible C12--C13 windows cover every possible
-    check-free accumulation span. Any integral solution satisfying the
-    corrected ground model, Constraints~\eqref{eq:maint_c8}--
-    \eqref{eq:maint_c12}, the endpoint pair~\eqref{eq:c13a}--
-    \eqref{eq:c13b}, the opening condition~\eqref{eq:c13_initial_hours}, and
-    the variable domains induces physically executable aircraft trajectories
-    with capacity-feasible type-A maintenance and no cumulative-hour overrun.
+    Any integral solution satisfying the corrected ground model,
+    Constraints~\eqref{eq:maint_c8}--\eqref{eq:maint_c12}, the aggregated
+    trigger link~\eqref{eq:strong_trigger_link_hier}, the interval blocking
+    rows~\eqref{eq:no_flight_during_maintenance}, the exact
+    rows~\eqref{eq:c13_exact_cum}--\eqref{eq:c13_exact_departure}, and the
+    variable domains induces physically executable aircraft trajectories
+    with capacity-feasible type-A maintenance that satisfy the threshold rule
+    of Section~\ref{sec:c13_exact}.
 \end{theorem}
 \begin{proof}
-    Fix aircraft $j$. The result of Chapter~\ref{ch:ground} orders its assigned
-    flights into a turn-feasible, non-overlapping trajectory. By
-    \eqref{eq:maint_c9}, each selected trigger belongs to that trajectory; by
-    \eqref{eq:maint_c8}, no later same-day assignment conflicts with the
-    selected check. Equations~\eqref{eq:maint_c10} and
-    \eqref{eq:maint_c11} enforce station capacity and a consistent daily reset.
+    Fix aircraft $j$. The result of Chapter~\ref{ch:ground} orders its
+    assigned flights into a turn-feasible, non-overlapping trajectory. By the
+    trigger link, each selected trigger belongs to that trajectory, and by
+    the interval rows no flight of $j$ departs while one of its checks is in
+    progress. Equations~\eqref{eq:maint_c10} and \eqref{eq:maint_c11}
+    enforce station capacity and a consistent reset, and
     Constraint~\eqref{eq:maint_c12} prevents an excessive calendar gap.
-
-    Before the first in-horizon check, \eqref{eq:c13_initial_hours} includes
-    the entering exposure $\Phi_j^A$. After a reset, suppose that the aircraft
-    accumulated more than $T_{\max}^{A}$ without another check. By the stated
-    window-coverage assumption, this span contains an admissible interval with
-    no interior check and at least one check-free endpoint. Proposition~
-    \ref{prop:c13_check_free_windows} bounds that interval by
-    $T_{\max}^{A}$, a contradiction. Thus the maintenance schedule is
-    executable and respects the cumulative-hour limit.
+    Theorem~\ref{thm:c13_exact} gives the threshold rule, including the
+    entering exposure $\Phi_j^A$.
 \end{proof}
+
+The conclusion fails with the split pair~\eqref{eq:c13a}--\eqref{eq:c13b}
+and the opening rows~\eqref{eq:c13_initial_hours} in place of the exact rows:
+Proposition~\ref{prop:c13_split_incomplete} gives schedules that satisfy
+every row and violate the rule. An earlier version of this theorem stated the
+conclusion for the split pair under the assumption that the generated windows
+cover every check-free span. The windows of the split pair do not satisfy
+that assumption.
+\endgroup
 
 \section{Complete single-type formulation and size}
 
 The maintenance-extended model consists of the corrected ground objective and
 constraints, objective~\eqref{eq:maintenance_objective}, C8--C12 and C14,
-the corrected C13 pair, and the opening-horizon rows, with
+\corrected{the interval blocking rows and the exact C13 rows of
+Section~\ref{sec:c13_exact}}, with
 \begin{equation}
     x_{ij}\in\{0,1\},\qquad
     z_{ijd}\in\{0,1\},\qquad
@@ -444,12 +645,13 @@ the corrected C13 pair, and the opening-horizon rows, with
     \label{eq:maintenance_integrality}
 \end{equation}
 With sparse trigger indexing, the model adds at most
-$O(|\F||\Pc||\D|)$ trigger variables, $O(|\Pc||\D|)$ daily variables, and
-$O(|\Pc||\D|^2)$ cumulative-hour rows. The day-pair rows are the principal
-growth relative to the $O(|\F||\Pc|)$ ground assignment layer.
+$O(|\F||\Pc||\D|)$ trigger variables and $O(|\Pc||\D|)$ daily variables.
+\corrected{The exact C13 adds $O(|\Pc||\F|)$ continuous variables and rows,
+the same order as the ground assignment layer. The day-granular comparison
+forms instead generate $O(|\Pc||\D|^2)$ cumulative-hour rows.}
 
 This chapter establishes the maintenance logic for one hours-based check. The
 next chapter replaces $y_{jd}$ by type-specific and hierarchy-aware reset
 indicators, distinguishes hours-based A/B checks from calendar-based C/D
-checks (or follows the basis declared by the instance), and represents checks
+checks \corrected{(or follows the basis declared by the instance)}, and represents checks
 whose duration extends over multiple days.

@@ -287,9 +287,10 @@ This paper makes three contributions relative to Khaled et al. (2018):
   2. CORRECTION: Identifies and corrects an error in paper constraint (13),
      the cumulative flight-hour constraint between successive maintenances.
      The original formulation uses a single big-M relaxation that allows
-     violations when either endpoint is 0; the corrected version splits
-     into two constraints, each anchored at one endpoint (see docs/model_math.tex,
-     Section 4.2 and src/model.py, MILP_Sheduler._add_c13_hr_accumulation()).
+     violations when either endpoint is 0. An endpoint-anchored split pair
+     closes that case but is still incomplete; the default model uses exact
+     minute-level counters (src/model.py, MILP_Sheduler._add_c13_exact();
+     --c13 split|paper select the comparison forms; thesis Ch. 4).
 
   3. EXTENSION: Full A/B/C/D maintenance-check hierarchy, multi-day check
      durations, pre-horizon accumulated-hours accounting (C13b), and a

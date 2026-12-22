@@ -1,0 +1,13 @@
+{
+ "test_id": "a_c13_p1_f4_h3_loophole",
+ "policy": "c13_iso_paper",
+ "status": "optimal",
+ "objective": 400.0,
+ "assignment": {
+  "1": 0,
+  "2": 0,
+  "3": 0,
+  "4": 0
+ },
+ "maintenance_events": []
+}

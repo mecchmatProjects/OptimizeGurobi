@@ -1,0 +1,43 @@
+{
+  "commit": "0be056dce063c462680f41ed5b1c39dca91ee8f0",
+  "source_sha256": "4842ab9d6471e8d1e1b7b18198c6394f6d330711d0e7cc56574e1d75f6e5c275",
+  "python": "3.12.0",
+  "pyomo": "6.9.2",
+  "platform": "Windows-10-10.0.19045-SP0",
+  "processor": "AMD64 Family 23 Model 113 Stepping 0, AuthenticAMD",
+  "cpu_count": 12,
+  "solver_version": "(1, 14, 0)",
+  "threads": "solver default",
+  "inputs": {
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\instances\\ABCD_all_checks_test.json": "6800b2ada0dfb8cb302cc1014834020e7fe1f1fc7f38b341126934cc16304b25",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\instances\\ABCD_capacity_bottleneck_test.json": "65d63f10f27b61260a9deeac5863bcad51a84ee63448edef3d279b7f026130a1",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\instances\\ABCD_check_hierarchy_test.json": "63039e69d19fe1dcd1cb135d3f79b8995c30fc27187c6163d47260ebef06b779",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\instances\\ABCD_multi_check_test.json": "88c782778c35d78f68ee1e744e3b35bb2a02b1291aa014b0f3ce4d6cb480849d",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\instances\\ABCD_near_threshold_test.json": "c5ae4706708cf1ea1f07b31dcb839d0eb032ce436362ac9e3c4c5f205ca59a88",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\instances\\ABCD_no_maint_test.json": "849c18b301a69317a22b1728adefc05b6e9ec3a984e0c5a42f8b78289932abab",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\data\\instances\\ABCD_two_b_one_c_test.json": "850794a29d6c536806c8d5841eed81302d9788a7163eb3890d3b5af59fab5fe8"
+  },
+  "config": {
+    "input_dir": "data\\instances",
+    "pattern": "ABCD_*_test.json",
+    "solver": "highs",
+    "executable": null,
+    "time_limit": 30,
+    "formulation": "both",
+    "enabled_checks": "",
+    "sparse_z": false,
+    "reachability": false,
+    "c13_formulation": "exact",
+    "tight_c13_m": false,
+    "strong_conflicts": false,
+    "max_hour_check_deferral_days": 3,
+    "routing_preflight": false,
+    "include_routing_infeasible": false,
+    "preflight_time_limit": 60,
+    "tee": false,
+    "threads": null,
+    "lp_relaxation": "preserve-bounds",
+    "lp_method": null,
+    "barrier_no_crossover": false
+  }
+}

@@ -228,15 +228,23 @@ class ClassicalModelSizeTests(unittest.TestCase):
             (aircraft, day, check)
             for _, aircraft, day, check in model.Z
         }
+        occupied_y = {
+            (aircraft, occupied_day, check)
+            for aircraft, day, check in possible_y
+            for occupied_day in model.D
+            if day <= occupied_day < day + max(1, scheduler.check_dur_days[check])
+        }
 
         for aircraft in model.P:
             for day in model.D:
                 for check in model.C:
-                    should_be_possible = (aircraft, day, check) in possible_y
+                    should_be_possible = (aircraft, day, check) in occupied_y
                     self.assertEqual(
                         model.y[aircraft, day, check].ub,
                         1 if should_be_possible else 0,
                     )
+                    if (aircraft, day, check) not in possible_y:
+                        self.assertTrue(model.maintenance_start[aircraft, day, check].fixed)
 
         expected_c11_rows = len(possible_y)
         self.assertEqual(len(model.c11), expected_c11_rows)

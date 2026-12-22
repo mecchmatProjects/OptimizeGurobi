@@ -1,0 +1,11 @@
+{
+ "test_id": "nm_ctl_p1_f2_h1_strong_link_tiny",
+ "policy": "abcd",
+ "status": "optimal",
+ "objective": 20.0,
+ "assignment": {
+  "1": 1,
+  "2": 1
+ },
+ "maintenance_events": []
+}

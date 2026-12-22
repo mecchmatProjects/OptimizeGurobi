@@ -1,0 +1,25 @@
+{
+ "test_id": "abcd_cur_p4_f16_h4_multi_check",
+ "policy": "classical",
+ "status": "optimal",
+ "objective": 16000.0,
+ "assignment": {
+  "1": 0,
+  "2": 0,
+  "3": 0,
+  "4": 0,
+  "5": 0,
+  "6": 0,
+  "7": 0,
+  "8": 0,
+  "9": 1,
+  "10": 1,
+  "11": 1,
+  "12": 1,
+  "13": 2,
+  "14": 2,
+  "15": 3,
+  "16": 3
+ },
+ "maintenance_events": []
+}

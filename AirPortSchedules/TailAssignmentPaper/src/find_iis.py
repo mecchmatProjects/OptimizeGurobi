@@ -42,9 +42,9 @@ except Exception as e:
     
     from pyomo.opt import SolverFactory, TerminationCondition
     
-    constraint_groups = ['c1', 'c23', 'c8', 'c9', 'c10', 'c11', 'c_hierarchy', 
-                         'c12', 'c12b', 'c12days', 'c13', 'c13b', 'c14', 'c14b', 
-                         'c15', 'c_overlap']
+    constraint_groups = ['c1', 'c23', 'c8', 'c_maintenance_intervals', 'c9',
+                         'c10', 'c11', 'c_hierarchy', 'c12', 'c12b', 'c13',
+                         'c13b', 'c14', 'c_check_occupancy', 'c_overlap']
     
     def try_without(group_name):
         import pyomo.environ as pe

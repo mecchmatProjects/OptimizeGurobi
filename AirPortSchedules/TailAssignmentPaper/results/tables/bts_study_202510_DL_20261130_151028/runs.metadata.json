@@ -1,0 +1,45 @@
+{
+  "commit": "7034486023cb5578f0390c7be0c08b7e2f02ddb1",
+  "source_sha256": "c859fcc42c0f1611ba91bee484440e6fe3b4e64721ab01f5ea369e55901252b4",
+  "python": "3.12.0",
+  "pyomo": "6.10.1",
+  "platform": "Windows-10-10.0.19045-SP0",
+  "processor": "AMD64 Family 23 Model 113 Stepping 0, AuthenticAMD",
+  "cpu_count": 12,
+  "solver_version": "(12, 9, 0, 0)",
+  "threads": 1,
+  "inputs": {
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\results\\tables\\bts_benchmark_202510_DL_quick_20261130_151028\\instances\\DataCplex_density=1_p=10_h=7_test_0.json": "aa3040ed6c04580a6c1821e2f88b4c8ed34f9c570668cea2a2b4a96780d84aff",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\results\\tables\\bts_benchmark_202510_DL_quick_20261130_151028\\instances\\DataCplex_density=1_p=10_h=7_test_1.json": "a7323d6d79c3401f22b0196c3b89aeac1baad890333c330154a1456ef75e030e",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\results\\tables\\bts_benchmark_202510_DL_quick_20261130_151028\\instances\\DataCplex_density=1_p=10_h=7_test_2.json": "51204999aa5c8e73b8896bc8c60b789b22d5814b355fc541b51f5c82cc2a8c16",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\results\\tables\\bts_benchmark_202510_DL_quick_20261130_151028\\instances\\DataCplex_density=1_p=10_h=7_test_3.json": "6c816cb05ea3db34115085405559c5e4522c120da3def08d09a87566b3ccf701",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\results\\tables\\bts_benchmark_202510_DL_quick_20261130_151028\\instances\\DataCplex_density=1_p=10_h=7_test_4.json": "e2ca1a2efafd3f0294cd562dd2366963a7610ded914f76d397999fe9e28d549f",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\results\\tables\\bts_benchmark_202510_DL_quick_20261130_151028\\instances\\DataCplex_density=1_p=10_h=7_test_5.json": "991ce74a5b4ea02a7227782e9439eddab993aef14fe032e2d6b879386cd6f6cd",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\results\\tables\\bts_benchmark_202510_DL_quick_20261130_151028\\instances\\DataCplex_density=1_p=10_h=7_test_6.json": "6cda0903c888f1ee750aff2a667e3f0cd602c53c872532bb5f9ce754e8e6b6a4",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\results\\tables\\bts_benchmark_202510_DL_quick_20261130_151028\\instances\\DataCplex_density=1_p=10_h=7_test_7.json": "198520f71a16ffcf59054c0a08afedba0c4e5250812d7bc7c9337a5f4efcc39e",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\results\\tables\\bts_benchmark_202510_DL_quick_20261130_151028\\instances\\DataCplex_density=1_p=10_h=7_test_8.json": "22b23212d3c9ee440ed1b7d862888a36d443b5cb950087566a4b7eded4ff77a9",
+    "F:\\Lectures\\Facultative\\Optimizers\\Tasks\\AirPortSchedules\\TailAssignmentPaper\\results\\tables\\bts_benchmark_202510_DL_quick_20261130_151028\\instances\\DataCplex_density=1_p=10_h=7_test_9.json": "e539d3bd45e0afa43d942ce2a277ee30aad61af7da71df4adf2ff5a5352c239d"
+  },
+  "config": {
+    "solver": "cplex",
+    "threads": 1,
+    "time_limit_s": 10.0,
+    "solver_seed": 20261129,
+    "presolve": "on",
+    "cuts": "solver_default",
+    "mip_relative_gap": 0.0001,
+    "warm_start": false,
+    "profiles": [
+      "basic_balance",
+      "pairwise_overlap"
+    ],
+    "pilot_P": 10,
+    "pilot_H": 7,
+    "pilot_density": 1,
+    "order": "alternate profile order by replicate parity",
+    "maintenance": false,
+    "pairwise_not_clique": true,
+    "dataset_manifest_sha256": "ea0bcf0a2b53e9bef6a790dec6457c2b8c52d2500ca695ed5902226ee0849ece",
+    "runner_sha256": "748ba0e0e6ed228a644fbafa638374b93ff61b0c3f9b8f9864f6ddb2f6bcf8e2"
+  }
+}

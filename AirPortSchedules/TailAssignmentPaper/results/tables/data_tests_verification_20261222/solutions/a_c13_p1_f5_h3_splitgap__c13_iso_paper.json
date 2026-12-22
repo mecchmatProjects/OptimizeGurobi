@@ -1,0 +1,14 @@
+{
+ "test_id": "a_c13_p1_f5_h3_splitgap",
+ "policy": "c13_iso_paper",
+ "status": "optimal",
+ "objective": 500.0,
+ "assignment": {
+  "1": 0,
+  "2": 0,
+  "3": 0,
+  "4": 0,
+  "5": 0
+ },
+ "maintenance_events": []
+}

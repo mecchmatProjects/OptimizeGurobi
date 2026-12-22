@@ -1,8 +1,12 @@
 \label{ch:strengthening}
 
 This chapter evaluates formulation-strengthening methods for the integrated
-aircraft routing and maintenance model. The corrected ground model and the
-corrected split formulation of Constraint~(13) remain the reference model.
+aircraft routing and maintenance model. The corrected ground model
+\corrected{with the exact minute-level Constraint~(13) of
+Section~\ref{sec:c13_exact} is now the reference model. The regenerated
+Small/Medium comparisons and Large build-only measurements below use this
+formulation. Earlier results retained in this chapter are identified as
+historical where they predate the change.}
 The paper-style comparison baseline remains reproducible through explicit
 formulation flags. It is distinct from the current application defaults, which
 enable sparse aircraft-compatible triggers, day-specific maintenance-state
@@ -11,21 +15,39 @@ and the global-trigger $z/w$ formulation remain opt-in.
 
 \section{Research questions and baseline}
 
-The study asks whether maintenance-trigger preprocessing can reduce model size,
-whether interval-specific C13 bounds improve the relaxation, whether stronger
-maintenance linking and pairwise conflicts improve exact-solver behaviour, and
-whether these effects persist as the fleet and horizon grow.
+\begingroup\color{blue}
+\textit{Recheck protocol.} The Small and Medium comparisons, Large build-only
+measurements, and their tables and figures were regenerated with exact C13,
+the same three-day A/B deferral cap, HiGHS 1.14, a 600-second limit, presolve
+disabled, and zero relative MIP gap. Both variants disable station-wait reachability. With
+presolve enabled, the combined r5 run returned a dual bound of 277,115.5 even
+though a schedule with objective 277,104.1 satisfies every combined-model row;
+the no-presolve run recovers that bound and incumbent. The presolve setting is
+recorded in the experiment metadata. The separate 20-aircraft, 39-day result
+is measured with CPLEX and documented below.
+\endgroup
 
-For comparisons labelled baseline versus strengthened, the baseline is the
-explicit paper-style configuration: corrected C13 split formulation, full
-aircraft trigger domain, aggregate C8 blocking, and global $M=9{,}999{,}999$.
-The current \texttt{MILP\_Sheduler} defaults instead use sparse
-aircraft-compatible triggers, day-specific state bounds, and interval-clique
-overlap inequalities when overlap constraints are enabled. Reported comparisons
-use explicit flags and the same objective, instance, solver backend, and time
-budget within each paired experiment. With overlap enabled, the CLI restores
-the full-domain, pairwise-overlap comparison baseline using
-\texttt{--full-z --no-day-specific-maintenance-bounds --pairwise-overlap}.
+\recheck{The bounded Gurobi overlap-clique pilot above, including the
+measurements summarized in Table~\ref{tab:strength_overlap_m20}, has not been
+rerun with the corrected model. Treat those numbers as historical, not as
+current-default performance evidence.}
+
+The study asks whether maintenance-trigger preprocessing can reduce model size,
+whether the combined sparse-domain, state-bound, overlap-clique and maintenance-
+conflict formulation improves relaxation and solve behaviour, and whether these
+effects persist as the fleet and horizon grow.
+
+For the corrected-model comparisons, both variants use exact minute-level
+Constraint~(13), the same objective, maintenance requirements, three-day A/B
+deferral cap, and solver budget. The paper-style full-domain baseline uses
+aggregate C8 blocking, pairwise flight-overlap rows, and no day-specific
+maintenance-state bounds. The combined variant uses sparse aircraft-compatible
+triggers, day-specific state bounds, interval-clique flight-overlap rows, and
+trigger-level C8 conflicts. Station-wait reachability is disabled in both.
+The former split/paper C13 variants are not part of this comparison: the exact
+C13 formulation already uses row-specific bounds, so the optional
+\texttt{use\_tight\_c13\_m} flag has no effect here. The strong assignment link
+is always active in the current model and is likewise not a variant.
 
 \section{Strengthening methods}
 
@@ -64,20 +86,21 @@ for C2--C3, not a proof that the remaining flights can all be covered at once.
 If the test would leave any flight without a candidate aircraft, it retains the
 original domains and leaves infeasibility detection to the MILP.
 
-\subsection{Strong trigger linking}
+\subsection{Strong trigger linking (mandatory)}
 
-For the candidate-day set $D(i,c)$, the strong-link variant adds
+\begingroup\color{blue}
+For the candidate-day set $D(i,c)$, the current model adds
 \begin{equation}
     \sum_{d\in D(i,c)} z_{ijdc} \leq x_{ij},
     \qquad \forall i,j,c.
     \label{eq:strength_strong_link}
 \end{equation}
 This removes unsupported fractional trigger mass from the LP relaxation while
-preserving the intended integral assignment logic. For legacy inputs it is an
-optional strengthening. For instances that declare their maintenance basis it
-is always active, because the arrival-day-only link allows a deferred trigger
-from another aircraft's flight
-(Section~\ref{sec:hierarchy_declared_basis}).
+preserving the intended integral assignment logic. It is active for every
+input; the retained API option no longer weakens it. The former
+arrival-day-only link allowed a deferred trigger from another aircraft's
+flight (Section~\ref{sec:hierarchy_declared_basis}).
+\endgroup
 
 \subsection{Interval-specific C13 bounds}
 
@@ -89,7 +112,10 @@ The global C13 constant can be replaced by the valid interval-specific value
 \end{equation}
 The summation covers every flight compatible with aircraft $j$ in the interval,
 so the value is an upper bound on any feasible cumulative flight time. The
-pre-horizon C13b rows are unchanged.
+pre-horizon C13b rows are unchanged. \corrected{The bound applies only to the
+day-window forms (\texttt{--c13 paper} or \texttt{split}); the exact rows
+use their own constants $M^{L}_{jck}$ and $M^{b}_{jc}$, computed from the
+aircraft's compatible flights (Section~\ref{sec:c13_exact}).}
 
 \subsection{Pairwise maintenance conflicts}
 
@@ -138,17 +164,23 @@ pairwise counterpart, but that result is not used in the fixed-budget table
 because its time limit differs. Together, the bounded runs support clique
 overlap as the current default for its substantial row-count and build-time
 reductions, not as a claim of uniformly better incumbent quality or solve time.
-The pairwise option remains available for controlled comparisons.
+The pairwise option remains available for controlled comparisons. These runs
+use an earlier model and are retained only as historical evidence pending a
+corrected-model rerun.
 
 \input{tables/strength_overlap_m20}
 
 \section{Combined formulation and implementation updates}
 
+\begingroup\color{blue}
 \textit{The current combined runner enables sparse aircraft-compatible domains,
-strong trigger linking, interval-specific C13 bounds and pairwise maintenance
-conflicts, with station-wait reachability disabled. Historical results below
-retain their recorded configurations, including any restrictive filters, and
-are not retrospectively relabelled as measurements of the current runner.}
+day-specific state bounds, interval-clique overlap and trigger-level C8
+maintenance conflicts, with exact C13 and station-wait reachability disabled.
+The strong trigger link is mandatory in both variants; interval-specific C13
+bounds have no effect because this comparison uses the exact counter rows.
+Historical results below retain their recorded configurations and are not
+retrospectively relabelled as current-runner measurements.}
+\endgroup
 
 The main MILP API exposes \texttt{--sparse-z},
 \texttt{--day-specific-maintenance-bounds},
@@ -169,10 +201,14 @@ variables from 123{,}620 to 116{,}327. Build time was similar (27.6 versus
 28.9 seconds), so the measured benefit is a smaller solver model, not faster
 Python construction. On the curated ABCD case, the same safe options preserved
 the optimal objective at 9{,}600 while reducing $z$ from 220 to 44.
+\corrected{These two measurements predate the regenerated exact-C13 protocol
+above and are retained only as historical evidence for the named option set.}
 
 Several implementation changes also improve correctness and scalability:
 \begin{enumerate}
-    \item The corrected split C13 formulation remains the default.
+    \item \corrected{The exact minute-level C13 formulation is the default; the
+    split pair and the original row remain comparison modes
+    (\texttt{--c13 split}, \texttt{--c13 paper}).}
     \item Deferred C8 blocking prevents an aircraft from escaping before a
     selected maintenance day without blocking every departure on the whole
     selected day. This avoids the previous over-constraint when hierarchy and
@@ -269,29 +305,32 @@ tier, baseline versus combined strengthening.}
 
 \section{Bound results}
 
-Table~\ref{tab:strength_bounds_summary} summarises the exact-solve outcome.
-\textit{On the Small tier the LP and proven MILP objectives coincide for
-every tested instance; this is a zero objective gap, not a general proof of
-polyhedral integrality. On the Medium tier, instances r4 and r5 have positive
-LP--MILP gaps, approximately $0.373\%$ and $0.197\%$ of the MILP optimum.
-Baseline and combined LP bounds coincide on these instances. The zero residual
-MIP gaps in the summary table mean that the MILPs were solved to optimality,
-not that their relaxations were integral.}
+Table~\ref{tab:strength_bounds_summary} reports the solver termination status,
+residual relative MIP gap, and runtime. All Small instances have matching LP
+and MILP objectives in both variants. On Medium, baseline and combined bounds
+also agree on instances r1--r3; the combined LP bound is stronger on r4 and
+r5, matching the MILP objective on both instances. \corrected{All Small and
+Medium MILP runs returned solver-reported optimal status with zero reported
+relative gap under the strict rerun settings.}
 
 \input{tables/strength_bounds_summary}
 
-\textit{These are historical HiGHS measurements under the recorded experiment
-variants. The historical combined configuration included the experimental
-station-wait reachability restriction. The current combined runner excludes
-that filter; new CPLEX 12.9 runs and unrestricted-deferral experiments must be
-reported separately rather than attributed retrospectively to these timings.}
+\textit{These are corrected-model HiGHS 1.14 measurements under the protocol
+stated above. No station-wait reachability restriction was used. The recorded
+three-day deferral cap is intentionally restrictive and is part of the
+experiment definition; these timings are not unrestricted-deferral results.}
 
-The regenerated results show the following average reductions:
+\corrected{On these test sets the trigger-variable count is unchanged between variants.
+The combined variant adds conflict rows, so model size and runtime effects
+must be read from the tables rather than assumed to be reductions:}
 \begin{itemize}
-    \item Small tier: $87.5\%$ fewer maintenance-trigger variables and mean
-    MILP runtime reduced from $1.69$ seconds to $1.00$ seconds.
-    \item Medium tier: $54.4\%$ fewer maintenance-trigger variables and mean
-    MILP runtime reduced from $4.92$ seconds to $3.21$ seconds.
+    \item Small: both variants average 1,000 trigger variables; constraints
+    increase from 8,086 to 9,142. Mean MILP runtime is 2.48 seconds for the
+    baseline and 2.40 seconds for the combined variant.
+    \item Medium: both variants average 6,752 trigger variables; constraints
+    increase from 35,799 to 39,889. Mean MILP runtime is 39.81 seconds for the
+    baseline and 42.62 seconds for the combined variant. All five runs per
+    variant returned the solver's optimal status with zero reported gap.
 \end{itemize}
 
 \subsection{Long-family integrated LP bounds}
@@ -358,21 +397,26 @@ tier. The band spans the LP lower bound to the incumbent.}
 
 \section{Larger-model statistics}
 
-The large build-only scaling data show that the trigger-domain reduction grows
-with horizon and fleet structure. For the 320-flight cases, $z$ variables fall
-by $58.1\%$, while pairwise conflict rows increase the constraint count by
-approximately $23$--$26\%$. For the 560-flight cases, $z$ variables fall by
-$86.3\%$ and the constraint count falls by approximately $59.6\%$.
+The current Large build-only measurements show no reduction in $z$ variables
+for either family. For the 320-flight cases, the baseline and combined models
+both have 43,200 $z$ variables, while the combined constraint count increases
+by 50.2--54.5\%. For the 560-flight cases, both variants have 32,096 $z$
+variables and the combined constraint count increases by 7.6--8.0\%. Build
+times are about 7.0--7.2 versus 7.4--7.5 seconds for the 320-flight cases and
+about 6.6--6.8 seconds for both variants on the 560-flight cases.
 
 \input{tables/strength_bounds_scaling}
 
 The current 39-day, 20-aircraft regression test extends the build-only scaling
 evidence to an integrated solve. The reproducible instance contains 1,560
-flights and has a generator-validated schedule certificate. Under sparse
-aircraft-compatible triggers and interval-specific C13 bounds, the full
-maintenance MILP is proven optimal. Its construction and solve statistics are
-reported in Table~\ref{tab:strength_p20_h39}. This is a feasibility and
-scalability check for the current model configuration; it is not a paired
+flights and has a planted schedule certificate that passes validation against
+all 1,606,164 rows of the corrected model. The certificate objective,
+12,536,646, is a feasible upper bound, not a proof of optimality. The 600-second
+CPLEX 12.9 attempt returned an unknown status without an incumbent or dual
+bound. The previously recorded Gurobi optimum of 2,054,196 used the prior
+split-C13 formulation and is retained only as historical context. Table
+\ref{tab:strength_p20_h39} separates these results. This is a feasibility and
+scalability check for the current model configuration, not a paired
 baseline-versus-strengthened comparison.
 
 \input{tables/strength_p20_h39}
@@ -392,15 +436,18 @@ logarithmic scale.}
 
 \section{Interpretation and limitations}
 
-The evidence supports a narrower claim than uniform improvement. The compactness
-result is robust: sparse aircraft-compatible domains remove unsupported trigger
-variables, and the reduction grows with the trigger domain. The LP-bound result
-is conditional: the tested Small and Medium relaxations are already integral or
-near-integral, so the strengthening does not tighten their objective values.
+The evidence supports a narrower claim than uniform improvement.
+\corrected{Sparse filtering does not change the instantiated $z$ count in
+the regenerated Small, Medium or Large build-only families. The combined LP is
+tighter than the baseline only on Medium r4--r5; all other displayed
+LP--MILP objective values are unchanged.} Consequently, these artifacts show
+an LP-strength effect on two declared cases, not a universal compactness or
+solve-time improvement.
 
 For larger configurations, the relevant question is what can be built and
-solved within a fixed budget. Pairwise conflicts can increase the constraint
-matrix on large fleets even while reducing the integer trigger domain. The
+solved within a fixed budget. Pairwise maintenance conflicts can increase the
+constraint matrix on large fleets even when the instantiated trigger domain
+does not change. The
 current artifacts support model-size claims for the Large tier, but not paired
 exact-runtime claims for the 560-flight cases.
 

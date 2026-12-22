@@ -1,0 +1,18 @@
+{
+ "test_id": "abcd_cur_p5_f9_h3_all_checks",
+ "policy": "classical",
+ "status": "optimal",
+ "objective": 9000.0,
+ "assignment": {
+  "1": 0,
+  "5": 0,
+  "2": 1,
+  "8": 1,
+  "3": 2,
+  "7": 2,
+  "4": 3,
+  "9": 3,
+  "6": 4
+ },
+ "maintenance_events": []
+}

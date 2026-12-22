@@ -24,7 +24,7 @@
 \newtheorem{remark}{Remark}
 
 \newcommand{\F}{\mathcal{F}}        % flight set
-\newcommand{\P}{\mathcal{P}}        % aircraft set
+\renewcommand{\P}{\mathcal{P}}      % aircraft set (overrides LaTeX's pilcrow)
 \newcommand{\A}{\mathcal{A}}        % airport set
 \newcommand{\D}{\mathcal{D}}        % day set
 \newcommand{\C}{\mathcal{C}}        % check type set {A,B,C,D}
@@ -44,6 +44,21 @@
 
 \begin{document}
 \maketitle
+
+\noindent\fbox{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule}{\small
+\textbf{Status (revision of 2026-12-21).} This working document predates the
+current model. The thesis (Chapters~4 and~5) is authoritative where they
+differ. In the implementation (\texttt{src/model.py}): (i) the interval,
+strong-C9 and start/occupancy rows of
+Section~\ref{sec:metadata_maintenance} apply to \emph{every} instance, legacy
+or metadata-aware; C14b has been removed and C10 charges capacity on every
+occupied day; (ii) the default flight-hour rows are the exact minute-level
+counters of thesis Section~\texttt{sec:c13\_exact} (\texttt{--c13 exact}).
+The endpoint-anchored pair of Section~\ref{sec:c13_split_pair} is
+\emph{incomplete} (Remark~\ref{rem:split_incomplete}) and is kept only as the
+comparison mode \texttt{--c13 split}; the original row is \texttt{--c13 paper}.}}
+\medskip
+
 \tableofcontents
 \clearpage
 
@@ -223,10 +238,13 @@ For every window of $d_{\max}^c$ consecutive days:
 post-horizon day is introduced when forming the sliding windows. A/B checks
 are controlled by C13/C13b rather than a calendar-spacing row.}
 
-\textit{The trigger-specific C8 maintenance-window constraints are the active
-flight-blocking formulation. The earlier C15 calendar-day block and a deferred-
-trigger equality block were retired because they could constrain flights or
-maintenance starts outside the selected trigger interval.}
+\textit{The active flight-blocking formulation is the interval row
+\eqref{eq:c8_interval} of Section~\ref{sec:metadata_maintenance}, applied to
+every instance, together with the trigger-airport C8 rows. The earlier C15
+calendar-day block and a deferred-trigger equality block were retired because
+they could constrain flights or maintenance starts outside the selected trigger
+interval. C9 and C11 above are the legacy rows; the implementation uses the
+strong C9~\eqref{eq:c9_strong} and the start link~\eqref{eq:start_link}.}
 
 \subsection{Metadata-Aware Maintenance Inputs}
 \label{sec:metadata_maintenance}
@@ -241,9 +259,10 @@ Calendar thresholds and initial counters given in minutes are divided by
 $d^B_{\max}=210$ days. Legacy instances without these keys keep the historical
 interpretation: A/B flight-based and C/D calendar-based.
 
-For metadata-aware instances, three changes are mandatory. They are needed
-for correctness, not optional cuts: without them the solver can return
-schedules in which an aircraft flies during its own check.
+Three changes are mandatory. They are needed for correctness, not optional
+cuts: without them the solver can return schedules in which an aircraft flies
+during its own check. They were introduced for metadata-aware instances and,
+since the revision of 2026-12-21, apply to every instance.
 
 \paragraph{C9 (strong) — one assigned trigger per flight and check.}
 Let $D(i,c)$ be the admissible trigger days of flight $i$ for check $c$
@@ -365,7 +384,8 @@ either endpoint is zero, rather than activating the constraint only when
 both endpoints have scheduled checks.
 \end{remark}
 
-\subsection{Corrected Formulation}
+\subsection{Endpoint-Anchored Split Pair (comparison mode, incomplete)}
+\label{sec:c13_split_pair}
 
 \begin{equation}
   \sum_{i \in F_{d,d'}} x_{ij}\, t_i
@@ -385,14 +405,32 @@ both endpoints have scheduled checks.
 \end{equation}
 for all $j \in \P$, $c \in \{A,B\}$, $d,d' \in \D$ with $2 \leq d'-d \leq d^c_{\max}-1$.
 
-\begin{proposition}[Correctness of the corrected formulation]
+\begin{remark}[The pair is incomplete; superseded 2026-12-21]
+\label{rem:split_incomplete}
+An earlier version of this document stated the proposition below as correct.
+It is not. Each row is \emph{relaxed} when its anchor day carries a check
+($y=1$) and \emph{enforced} when it does not, so cases~1 and~2 of the former
+proof are reversed. When both endpoint days carry a check and the interior has
+none, both rows are relaxed, and the windows of the interior days do not
+contain the flights flown after the check on day $d$ or before the check on
+day $d'$. Day-granular rows also cannot separate the flights before and after
+a check on the same day. The witness
+\texttt{data/c13\_witness/c13\_split\_gap\_test.json} is accepted by this pair
+as optimal (objective 1{,}550) with a departure at 300 minutes against a
+270-minute limit (thesis Proposition~\texttt{prop:c13\_split\_incomplete},
+Table~\texttt{tab:c13\_loophole}). The exact formulation of thesis
+Section~\texttt{sec:c13\_exact} replaces it.
+\end{remark}
+
+\noindent\emph{Former (incorrect) claim, kept for the record.}
+\begin{proposition}[Correctness of the corrected formulation --- false]
 Constraints~\eqref{eq:c13_corrected_start}--\eqref{eq:c13_corrected_end}
 correctly enforce $\sum_{i \in F_{d,d'}} x_{ij} t_i \leq T^c_{\max}$ whenever
 $[d, d']$ represents an interval between two consecutive maintenance events
 (no check in the interior, and no check at either endpoint that would signal
 continuity to a neighboring interval).
 \end{proposition}
-\begin{proof}
+\begin{proof}[Former argument (invalid; see Remark~\ref{rem:split_incomplete})]
 Consider any pair $(d,d')$ and aircraft $j$. Three cases:
 \begin{enumerate}
   \item $y_{jdc}=0$ and $y_{jd'c}=0$ (no check at either endpoint): in a
@@ -471,7 +509,12 @@ for hours already accumulated before the planning horizon begins:
 \end{equation}
 for all $j \in \P$, flight-based $c$ (A and B in legacy inputs), $1 \leq d' \leq d^c_{\max}-1$.
 
-\subsection{Extended Constraint C14b: Multi-Day Check Duration}
+\subsection{Extended Constraint C14b: Multi-Day Check Duration (removed)}
+
+\textit{Removed from the implementation (2026-12-21). Multi-day checks are
+modelled by the start/occupancy rows and the interval rows of
+Section~\ref{sec:metadata_maintenance}, which apply to every instance. The
+text below records the former row.}
 
 If check $c$ has duration $\delta^c > 1440$ minutes (more than one day), it
 occupies $\lceil \delta^c / 1440 \rceil$ consecutive days:

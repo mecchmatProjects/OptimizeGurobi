@@ -1,0 +1,58 @@
+{
+ "test_id": "abcd_cur_p6_f20_h4_near_threshold",
+ "policy": "abcd_beyond_horizon",
+ "status": "optimal",
+ "objective": 34399.99999999069,
+ "assignment": {
+  "2": 0,
+  "6": 0,
+  "10": 0,
+  "18": 0,
+  "1": 1,
+  "5": 1,
+  "9": 1,
+  "20": 1,
+  "4": 2,
+  "7": 2,
+  "19": 2,
+  "3": 3,
+  "12": 3,
+  "14": 3,
+  "16": 3,
+  "17": 3,
+  "11": 4,
+  "13": 4,
+  "15": 4,
+  "8": 5
+ },
+ "maintenance_events": [
+  {
+   "tail": 0,
+   "check": "A",
+   "day": 3,
+   "start": 2880,
+   "end": 3240.0
+  },
+  {
+   "tail": 1,
+   "check": "B",
+   "day": 2,
+   "start": 1440,
+   "end": 4320.0
+  },
+  {
+   "tail": 2,
+   "check": "C",
+   "day": 4,
+   "start": 4360.0,
+   "end": 24520.0
+  },
+  {
+   "tail": 3,
+   "check": "D",
+   "day": 6,
+   "start": 7200,
+   "end": 67680.0
+  }
+ ]
+}

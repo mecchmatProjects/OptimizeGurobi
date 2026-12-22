@@ -1,0 +1,62 @@
+{
+    "_comment": [
+        "=== TARGETED TEST: hole in the day-window split C13 pair ===",
+        "",
+        "One aircraft must fly all five flights. Checks are possible only at M,",
+        "which the aircraft visits after F1 (day 1) and after F5 (day 3).",
+        "Day 2 contains three 150-minute flights away from M (450 minutes)",
+        "while the A threshold is 270 flight minutes.",
+        "",
+        "Departure + positioning rule: after a day-1 check the counter is 0 at",
+        "F2, 150 at F3 and 300 >= 270 at F4, and F4 lands at S where no check",
+        "is possible. Every schedule violates the A threshold, so the exact",
+        "minute-level C13 must report INFEASIBLE.",
+        "",
+        "The split pair relaxes both rows of the (day 1, day 3) window when",
+        "both endpoint days carry a check, and the shorter windows end on a",
+        "check day, so it accepts the 450 unbounded minutes on day 2.",
+        "",
+        "Run the isolated C13 protocol: enabled_checks=['A'],",
+        "use_check_hierarchy=False, use_existing_hrs=False, and",
+        "c13_formulation in {'exact', 'split', 'paper'}."
+    ],
+    "Aircrafts": [0],
+    "AIRCRAFT_INIT_POS": {
+        "0": "S"
+    },
+    "Flights": [
+        [1, "S", "M", 600.0, 660.0],
+        [2, "M", "S", 1500.0, 1650.0],
+        [3, "S", "T", 1700.0, 1850.0],
+        [4, "T", "S", 1900.0, 2050.0],
+        [5, "S", "M", 3000.0, 3060.0]
+    ],
+    "Cost_Matrix": [
+        [100.0],
+        [100.0],
+        [100.0],
+        [100.0],
+        [100.0]
+    ],
+    "Maintenance_Thresholds": {
+        "A": 270,
+        "B": 999999,
+        "C": 999999,
+        "D": 999999
+    },
+    "Maintenance_Durations": {
+        "A": 360,
+        "B": 2880,
+        "C": 20160,
+        "D": 60480
+    },
+    "Station_Capacity": {
+        "M": 1
+    },
+    "Initial_Checks": {
+        "A":      {"0": 0},
+        "B":      {"0": 0},
+        "C_Days": {"0": 0},
+        "D_Days": {"0": 0}
+    }
+}

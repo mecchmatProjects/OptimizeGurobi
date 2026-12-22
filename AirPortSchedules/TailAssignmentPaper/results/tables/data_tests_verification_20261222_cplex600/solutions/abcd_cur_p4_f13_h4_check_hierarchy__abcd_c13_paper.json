@@ -1,0 +1,44 @@
+{
+ "test_id": "abcd_cur_p4_f13_h4_check_hierarchy",
+ "policy": "abcd_c13_paper",
+ "status": "optimal",
+ "objective": 13000.0,
+ "assignment": {
+  "3": 0,
+  "9": 0,
+  "12": 0,
+  "13": 0,
+  "1": 1,
+  "11": 1,
+  "2": 2,
+  "5": 2,
+  "8": 2,
+  "4": 3,
+  "6": 3,
+  "7": 3,
+  "10": 3
+ },
+ "maintenance_events": [
+  {
+   "tail": 0,
+   "check": "B",
+   "day": 1,
+   "start": 300.0,
+   "end": 3180.0
+  },
+  {
+   "tail": 1,
+   "check": "B",
+   "day": 1,
+   "start": 260.0,
+   "end": 3140.0
+  },
+  {
+   "tail": 2,
+   "check": "A",
+   "day": 1,
+   "start": 280.0,
+   "end": 640.0
+  }
+ ]
+}

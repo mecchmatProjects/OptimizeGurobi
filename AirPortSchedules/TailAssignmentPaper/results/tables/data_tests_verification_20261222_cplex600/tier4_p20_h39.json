@@ -1,0 +1,23 @@
+{
+  "stem": "abcd_fbg_p20_f1560_h39_med3_r1",
+  "policy": "abcd",
+  "category": "abcd",
+  "P": "20",
+  "H": "39",
+  "F": "1560",
+  "vars": 391060,
+  "constraints": 1606164,
+  "z_vars": 213960,
+  "nodes_max": "",
+  "gap_pct": "",
+  "cpu_s": 700.71,
+  "objective": "",
+  "status": "unknown",
+  "dual_bound": "",
+  "build_s": 65.484,
+  "total_s": 766.194,
+  "time_limit_s": 600,
+  "early_check_min": "",
+  "certificate_objective": 12536646.0,
+  "certificate_check": "PASS (1606164 rows)"
+}

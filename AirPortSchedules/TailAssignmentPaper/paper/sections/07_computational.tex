@@ -20,7 +20,7 @@ are not pooled blindly: \Cref{subsec:gurobi_provenance} separates batches
 whose 64 distinct input hashes are present on this branch from archival runs
 whose exact JSON inputs are missing.
 
-The instance families are generated deterministically from a seeded
+The main synthetic instance families are generated deterministically from a seeded
 round-trip-rotation generator that certifies each designated rotation with an
 independent maintenance counter. This certifies the generated rotations only;
 MILP objectives, statuses and schedules come from the solver. Selected
@@ -35,8 +35,8 @@ stretch with many flights therefore produces many violations, so counts indicate
 the severity of an overdue schedule rather than the number of distinct defects;
 the indicator that matters for a given audit is whether its count is zero.
 File names, hashes and raw outputs
-are listed in \Cref{app:artifacts}. The experiments below are an extended
-instance family and not a reproduction of the tables of Khaled et
+are listed in \Cref{app:artifacts}. None of the experiments below reproduces the
+tables of Khaled et
 al.~\citep{khaled2018compact}.
 
 \subsection{Cumulative-flight-time row verification}
@@ -217,6 +217,56 @@ $|P|$ & $H$ & $F$ & Equal & Obj.\ C1--C4 & Obj.\ C1--C5 & Gap (\%) & Overlaps & 
 \end{table}
 
 \input{sections/07_uniform_results}
+
+\subsection{Routing pilot using BTS schedules}
+\label{subsec:bts_routing_pilot}
+
+To check whether the continuity defect also arises with observed timetable
+structure, we audited three archived routing-only pilots derived from the
+U.S. Bureau of Transportation Statistics On-Time Performance data.
+We checked the source archive and experiment input hashes, matched every
+selected leg to the archived normalized schedule, and independently
+replayed all 60 saved assignments for coverage, station continuity and
+30-minute turnaround. The replay reproduced the recorded outcomes and
+assignment objectives without re-solving.
+
+\begin{table}[t]
+\centering\small
+\caption{BTS-derived routing pilot. Each row contains ten paired instances;
+counts describe saved CPLEX incumbents and are not independent estimates of
+the frequency of invalid schedules.}
+\label{tab:bts_routing_pilot}
+\begin{tabular}{lrr}
+\toprule
+Carrier and source month & Legacy replay failures & Corrected replay passes \\
+\midrule
+WN, September 2025 & 3 & 10 \\
+WN, April 2025     & 2 & 10 \\
+DL, October 2025   & 2 & 10 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The source supplies scheduled legs for retrospectively retained
+non-cancelled, non-diverted services, not the airline's original tail
+rotations or assignment costs. Rotations and initial positions are inferred,
+assignment costs are synthetic, and cases within each carrier-month reuse
+source legs. \Cref{tab:bts_routing_pilot} demonstrates that the defect can
+occur under these assumptions on real timetable structure; it does not
+validate airline maintenance policies or reproduce the Khaled benchmark.
+
+\subsection{Matched A-check boundary cases}
+
+We also tested both uniform flexible encodings on six synthetic known-answer
+cases with a 15-minute A exposure limit, 20-minute check duration and
+30-minute turn. A first arrival at the exposure limit is feasible, but
+exceeding it by one minute cannot be repaired by a check after arrival.
+An overnight check between two flights permits the final leg when the
+release and turn fit, but not when the available gap is one minute too
+short. Two tails forced to check in overlapping windows are feasible with
+two bays and infeasible with one. In both encodings, HiGHS returned the
+expected optima and infeasibility statuses, and all six feasible incumbents
+passed replay. These small cases test policy boundaries, not runtime.
 
 \subsection{Historical five-method type-A comparison}
 \label{subsec:event_measurements}
